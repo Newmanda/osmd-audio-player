@@ -6,7 +6,7 @@ import supportedSoundfontInstruments from "./musyngkiteInstruments";
 import * as Soundfont from "soundfont-player";
 import { SplendidGrandPiano, CacheStorage } from "smplr";
 import type { SplendidGrandPiano as GrandPiano } from "smplr";
-import { CONCERT_GRAND, pianoVelocity, grandTrimGain } from "../internals/PracticeSounds";
+import { CONCERT_GRAND, pianoVelocity, grandTrimGain, instrumentCalibrationGain } from "../internals/PracticeSounds";
 
 export class SoundfontPlayer implements InstrumentPlayer {
   public instruments: PlaybackInstrument[];
@@ -20,7 +20,7 @@ export class SoundfontPlayer implements InstrumentPlayer {
   private grandOutput?: GainNode;
   public setConcertGrandTrim(db:number) {
     this.grandTrimDb=db;
-    if(this.grandOutput)this.grandOutput.gain.setTargetAtTime(grandTrimGain(db),this.audioContext.currentTime,.02);
+    if(this.grandOutput)this.grandOutput.gain.setTargetAtTime(grandTrimGain(db)*instrumentCalibrationGain(CONCERT_GRAND),this.audioContext.currentTime,.02);
   }
 
   constructor() {
@@ -61,7 +61,7 @@ export class SoundfontPlayer implements InstrumentPlayer {
       // Both backends share the same clock and destination.
       const context=this.audioContext as unknown as AudioContext;
       const output=context.createGain();
-      output.gain.value=grandTrimGain(this.grandTrimDb);
+      output.gain.value=grandTrimGain(this.grandTrimDb)*instrumentCalibrationGain(CONCERT_GRAND);
       output.connect(context.destination);
       const piano=SplendidGrandPiano(context,{
         storage:CacheStorage("asc-splendid-grand-v1"), decayTime:.25,volume:100,maxVoices:96,destination:output
@@ -71,7 +71,7 @@ export class SoundfontPlayer implements InstrumentPlayer {
         if(piano.loadProgress.total>0&&piano.loadProgress.loaded===0)throw new Error("No piano samples loaded");
         this.grand=piano;
         this.grandOutput=output;
-        output.gain.value=grandTrimGain(this.grandTrimDb);
+        output.gain.value=grandTrimGain(this.grandTrimDb)*instrumentCalibrationGain(CONCERT_GRAND);
         this.instruments.find(i=>i.midiId===CONCERT_GRAND).loaded=true;
       }catch(error){piano.dispose();output.disconnect();throw error;}
     })();
@@ -94,7 +94,8 @@ export class SoundfontPlayer implements InstrumentPlayer {
       return;
     }
     this.verifyPlayerLoaded(midiId);
-    this.players.get(midiId).schedule(time, notes);
+    const calibration=instrumentCalibrationGain(midiId);
+    this.players.get(midiId).schedule(time, notes.map(note=>({...note,gain:note.gain*calibration})));
   }
 
   private applyDynamics(notes: NotePlaybackInstruction[]): void {

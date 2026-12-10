@@ -25,3 +25,10 @@ export function pianoVelocity(gain:number):number {
 
 /** Independent concert-grand output calibration, without changing velocity layers. */
 export function grandTrimGain(db:number):number { return Math.pow(10,Math.max(-18,Math.min(12,Number.isFinite(db)?db:0))/20); }
+
+/** Initial relative level calibration, to be refined by listening tests.
+ * Fixed trims act after written dynamics and practice balance; do not affect pitch
+ * or the concert grand's velocity-layer selection.
+ */
+export const instrumentCalibrationDb=(id:number):number=>id===CONCERT_GRAND?-8:id===0?-3:id===68||id===60?2:0;
+export const instrumentCalibrationGain=(id:number):number=>Math.pow(10,instrumentCalibrationDb(id)/20);
