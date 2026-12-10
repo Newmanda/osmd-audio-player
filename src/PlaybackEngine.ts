@@ -156,7 +156,7 @@ export default class PlaybackEngine {
     (voice as any).midiInstrumentId = midiInstrumentId;
   }
 
-  async loadScore(osmd: OpenSheetMusicDisplay): Promise<void> {
+  async loadScore(osmd: OpenSheetMusicDisplay, chooseSound?: (part:Instrument,index:number,vocalPart:number)=>number): Promise<void> {
     this.ready = false;
     this.sheet = osmd.Sheet;
     this.scoreInstruments = this.sheet.Instruments;
@@ -175,8 +175,7 @@ export default class PlaybackEngine {
     this.scorePedals = new ScorePedals(this.sheet);
     this.loop = undefined;
 
-    await this.loadInstruments();
-    this.initInstruments();
+    await this.loadInstruments(chooseSound);
 
     this.scheduler = new PlaybackScheduler(this.wholeNoteLength, this.ac, (delay, notes, step, remaining) =>
       this.notePlaybackCallback(delay, notes, step, remaining), () => this.playbackEnded()
@@ -187,24 +186,16 @@ export default class PlaybackEngine {
     this.setState(PlaybackState.STOPPED);
   }
 
-  private initInstruments() {
-    for (const i of this.sheet.Instruments) {
-      for (const v of i.Voices) {
-        (v as any).midiInstrumentId = i.MidiInstrumentId;
-      }
-    }
-  }
-
-  private async loadInstruments() {
-    let playerPromises: Promise<void>[] = [];
-    for (const i of this.sheet.Instruments) {
-      const pbInstrument = this.availableInstruments.find(pbi => pbi.midiId === i.MidiInstrumentId);
-      if (pbInstrument == null) {
-        this.fallbackToPiano(i);
-      }
-      playerPromises.push(this.instrumentPlayer.load(i.MidiInstrumentId));
-    }
-    await Promise.all(playerPromises);
+  private async loadInstruments(chooseSound?: (part:Instrument,index:number,vocalPart:number)=>number) {
+    const ids=this.sheet.Instruments.map((part,index)=>{
+      const chosen=chooseSound?.(part,index,this.detectedVocalPart) ?? part.MidiInstrumentId;
+      if(this.availableInstruments.some(i=>i.midiId===chosen))return chosen;
+      if(chooseSound && this.availableInstruments.some(i=>i.midiId===0))return 0;
+      this.fallbackToPiano(part);
+      return part.MidiInstrumentId;
+    });
+    await Promise.all(Array.from(new Set(ids)).map(id=>this.instrumentPlayer.load(id)));
+    this.sheet.Instruments.forEach((part,index)=>part.Voices.forEach(v=>(v as any).midiInstrumentId=ids[index]));
   }
 
   private fallbackToPiano(i: Instrument) {

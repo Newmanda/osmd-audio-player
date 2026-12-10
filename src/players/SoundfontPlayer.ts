@@ -4,12 +4,17 @@ import { midiInstruments } from "../midi/midiInstruments";
 import { IAudioContext } from "standardized-audio-context";
 import supportedSoundfontInstruments from "./musyngkiteInstruments";
 import * as Soundfont from "soundfont-player";
+import type { SplendidGrandPiano as GrandPiano } from "smplr";
+import { CONCERT_GRAND, pianoVelocity } from "../internals/PracticeSounds";
 
 export class SoundfontPlayer implements InstrumentPlayer {
   public instruments: PlaybackInstrument[];
 
   private players: Map<number, Soundfont.Player> = new Map();
   private audioContext: IAudioContext;
+  private grand: GrandPiano;
+  private grandLoading: Promise<void>; 
+  private pianoNoteId=0;
 
   constructor() {
     this.instruments = midiInstruments
@@ -19,6 +24,7 @@ export class SoundfontPlayer implements InstrumentPlayer {
         name: i[1],
         loaded: false,
       }));
+    this.instruments.push({midiId:CONCERT_GRAND,name:'Concert grand (Splendid)',loaded:false});
   }
 
   init(audioContext: IAudioContext) {
@@ -26,6 +32,7 @@ export class SoundfontPlayer implements InstrumentPlayer {
   }
 
   async load(midiId: number) {
+    if(midiId===CONCERT_GRAND)return this.loadGrand();
     const instrument = this.instruments.find(i => i.midiId === midiId);
     if (!instrument) {
       throw new Error("SoundfontPlayer does not support midi instrument ID " + midiId);
@@ -38,18 +45,43 @@ export class SoundfontPlayer implements InstrumentPlayer {
       this.getSoundfontInstrumentName(instrument.name) as Soundfont.InstrumentName
     );
     this.players.set(midiId, player);
+    instrument.loaded=true;
+  }
+
+  private async loadGrand():Promise<void>{
+    if(this.grand)return;
+    if(!this.grandLoading)this.grandLoading=(async()=>{
+      const {SplendidGrandPiano,CacheStorage}=await import("smplr");
+      // Both backends share the same clock and destination.
+      const piano=SplendidGrandPiano(this.audioContext as unknown as AudioContext,{
+        storage:CacheStorage("asc-splendid-grand-v1"), decayTime:.25,volume:100,maxVoices:96
+      });
+      try{
+        await piano.ready;
+        if(piano.loadProgress.total>0&&piano.loadProgress.loaded===0)throw new Error("No piano samples loaded");
+        this.grand=piano;
+        this.instruments.find(i=>i.midiId===CONCERT_GRAND).loaded=true;
+      }catch(error){piano.dispose();throw error;}
+    })();
+    try{await this.grandLoading;}finally{this.grandLoading=undefined;}
   }
 
   play: (midiId: string | number, options: NotePlaybackStyle) => void;
 
   stop(midiId: number) {
+    if(midiId===CONCERT_GRAND){this.grand?.stop();return;}
     if (!this.players.has(midiId)) return;
     this.players.get(midiId).stop();
   }
 
   schedule(midiId: number, time: number, notes: NotePlaybackInstruction[]) {
-    this.verifyPlayerLoaded(midiId);
     this.applyDynamics(notes);
+    if(midiId===CONCERT_GRAND){
+      if(!this.grand)throw new Error('Concert grand is not loaded');
+      for(const note of notes){const velocity=pianoVelocity(note.gain);if(velocity>0&&note.duration>0)this.grand.start({note:note.note,velocity,time,duration:note.duration,stopId:++this.pianoNoteId});}
+      return;
+    }
+    this.verifyPlayerLoaded(midiId);
     this.players.get(midiId).schedule(time, notes);
   }
 

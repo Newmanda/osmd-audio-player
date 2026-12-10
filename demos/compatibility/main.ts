@@ -6,6 +6,7 @@ import tempoUrl from "./tempo.musicxml?url";
 import expressionUrl from "./expression.musicxml?url";
 import { ScoreTempo } from "../../src/internals/ScoreTempo";
 import type { PracticeMode } from "../../src/internals/PracticeBalance";
+import { CONCERT_GRAND, partSoundChoices, initialPartSound, soundLabel } from "../../src/internals/PracticeSounds";
 import "./style.css";
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -20,6 +21,8 @@ const follow = byId<HTMLInputElement>("follow");
 follow.addEventListener("change", () => { osmd.FollowCursor = follow.checked; });
 let player: PlaybackEngine | undefined, loaded = false, busy = false, audioReady = false;
 let originalBpm = 100;
+let selectedSounds=new Map<number,number>();
+let partGains=new Map<number,number>();
 const balance=byId<HTMLSelectElement>("practice-balance"), focusPart=byId<HTMLSelectElement>("focus-part"), emphasis=byId<HTMLInputElement>("vocal-emphasis"), compression=byId<HTMLInputElement>("vocal-compression");
 function chosenFocus():number {
   if(!player)return -1;
@@ -47,7 +50,20 @@ function fillFocusParts(){
   });
   focusPart.value=Array.from(focusPart.options).some(o=>o.value===previous)?previous:"auto";
 }
-for(const control of [balance,focusPart,compression])control.addEventListener("change",applyBalance);
+for(const control of [balance,compression])control.addEventListener("change",applyBalance);
+focusPart.addEventListener("change",()=>void task(async()=>{
+  const focus=chosenFocus();
+  if(!player||!audioReady)return;
+  if(player.state===PlaybackState.PLAYING)await player.stop();
+  const ids=player.scoreInstruments.map((part,i)=>initialPartSound(part,i,focus,selectedSounds.get(i)));
+  for(let i=0;i<ids.length;i++){
+    if(ids[i]!==selectedSounds.get(i)){
+      await Promise.all(player.scoreInstruments[i].Voices.map(v=>player!.setInstrument(v,ids[i])));
+      selectedSounds.set(i,ids[i]);
+    }
+  }
+  applyBalance();buildMixer();
+}));
 emphasis.addEventListener("input",applyBalance);
 const fermatas=byId<HTMLInputElement>('score-fermatas'), fermataLength=byId<HTMLSelectElement>('fermata-length'), pedal=byId<HTMLInputElement>('score-pedal'), expressionSample=byId<HTMLButtonElement>('expression-sample');
 const fermataRit=byId<HTMLSelectElement>('fermata-rit');
@@ -111,7 +127,7 @@ async function task(fn: () => Promise<void>) {
 }
 async function load(data: Blob, name: string) {
   if (audioReady && player) await player.stop();
-  loaded = audioReady = false; mixer.replaceChildren(); focusPart.value='auto'; controls();
+  loaded = audioReady = false; mixer.replaceChildren(); focusPart.value='auto'; selectedSounds.clear(); partGains.clear(); controls();
   report("Loading " + name);
   // Pass local file data as a Blob so OSMD never interprets arbitrary file text as a URL.
   await osmd.load(data);
@@ -128,18 +144,28 @@ function buildMixer() {
     const row = document.createElement("div"), name = document.createElement("strong");
     name.textContent = part.Name || "Part " + (i + 1);
     const label = document.createElement("label"), gain = document.createElement("input");
-    gain.type = "range"; gain.min = "0"; gain.max = "100"; gain.value = "100";
+    gain.type = "range"; gain.min = "0"; gain.max = "100"; gain.value = String(partGains.get(i) ?? 100);
+    part.Voices.forEach(v=>v.Volume=Number(gain.value)/100);
     label.append("Volume ", gain);
-    gain.addEventListener("input", () => part.Voices.forEach(v => v.Volume = Number(gain.value) / 100));
+    gain.addEventListener("input", () => {partGains.set(i,Number(gain.value));part.Voices.forEach(v => v.Volume = Number(gain.value) / 100);});
     const instrument = document.createElement("select"); instrument.setAttribute("aria-label", name.textContent + " instrument");
-    for (const entry of player!.availableInstruments) {
-      const option = document.createElement("option"); option.value = String(entry.midiId); option.textContent = entry.name; instrument.append(option);
+    for (const id of partSoundChoices(part,i,chosenFocus())) {
+      if(!player!.availableInstruments.some(x=>x.midiId===id))continue;
+      const option=document.createElement("option");option.value=String(id);option.textContent=soundLabel(id);instrument.append(option);
     }
-    instrument.value = String(part.MidiInstrumentId);
+    instrument.value=String(selectedSounds.get(i) ?? initialPartSound(part,i,chosenFocus()));
     instrument.addEventListener("change", () => void task(async () => {
+      const next=Number(instrument.value), previous=selectedSounds.get(i);
       if (player!.state === PlaybackState.PLAYING) await player!.stop();
-      await Promise.all(part.Voices.map(v => player!.setInstrument(v, Number(instrument.value))));
-      report("Instrument changed: " + name.textContent);
+      if(next===CONCERT_GRAND)report("Loading concert grand samples… the first load may be larger.");
+      try{
+        await Promise.all(part.Voices.map(v => player!.setInstrument(v,next)));
+        selectedSounds.set(i,next);
+        report("Instrument changed: " + name.textContent+" — "+soundLabel(next));
+      }catch(error){
+        instrument.value=String(previous);
+        throw error;
+      }
     }));
     row.append(name, label, instrument); mixer.append(row);
   });
@@ -151,11 +177,23 @@ async function prepareAudio() {
   }
   audioReady = false;
   report("Score rendered. Loading audio automatically…");
-  await player.loadScore(osmd);
+  const chooseSound=(part,index,detected)=>{
+    const focus=focusPart.value==="auto"?detected:Number(focusPart.value);
+    const id=initialPartSound(part,index,focus,selectedSounds.get(index));
+    selectedSounds.set(index,id);
+    return id;
+  };
+  try{await player.loadScore(osmd,chooseSound);}
+  catch(error){
+    if(!Array.from(selectedSounds.values()).includes(CONCERT_GRAND))throw error;
+    for(const [index,id] of selectedSounds)if(id===CONCERT_GRAND)selectedSounds.set(index,0);
+    report("Concert grand unavailable; retrying with standard piano.");
+    await player.loadScore(osmd,chooseSound);
+  }
   player.setBpm(Number(tempo.value));
   player.useScoreDynamics = dynamics.checked;
   player.setUseScoreTempo(scoreTempo.checked); applyHolds(); player.useSustainPedal=pedal.checked; showTempoPercent();
-  audioReady = true; buildMixer(); fillMeasures(); fillFocusParts(); applyBalance(); report("Ready to play. Dynamic expressions detected: " + player.dynamicEventCount + ". " + player.dynamicSummary.join("; ") + ". Tempo expressions: " + player.tempoEventCount + " (" + player.tempoSummary + "). Fermatas: " + player.fermataCount + "; pedal spans: " + player.pedalCount + ".");
+  audioReady = true; fillFocusParts(); applyBalance(); buildMixer(); fillMeasures(); report("Ready to play. Dynamic expressions detected: " + player.dynamicEventCount + ". " + player.dynamicSummary.join("; ") + ". Tempo expressions: " + player.tempoEventCount + " (" + player.tempoSummary + "). Fermatas: " + player.fermataCount + "; pedal spans: " + player.pedalCount + ".");
 }
 file.addEventListener("change", () => { const f = file.files?.[0]; if (f) void task(async () => load(f, f.name)); file.value = ""; });
 sample.addEventListener("click", () => void task(async () => { const response = await fetch(sampleUrl); if (!response.ok) throw new Error("Sample unavailable"); await load(await response.blob(), "voice and piano sample"); }));
