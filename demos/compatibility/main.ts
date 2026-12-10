@@ -1,6 +1,7 @@
 import { OpenSheetMusicDisplay, TransposeCalculator } from "opensheetmusicdisplay";
 import PlaybackEngine, { PlaybackEvent, PlaybackState } from "../../src/PlaybackEngine";
 import sampleUrl from "./sample.musicxml?url";
+import dynamicsUrl from "./dynamics.musicxml?url";
 import "./style.css";
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -13,6 +14,8 @@ const follow = byId<HTMLInputElement>("follow");
 follow.addEventListener("change", () => { osmd.FollowCursor = follow.checked; });
 let player: PlaybackEngine | undefined, loaded = false, busy = false, audioReady = false;
 let originalBpm = 100;
+const dynamics = byId<HTMLInputElement>("score-dynamics"), dynamicsSample = byId<HTMLButtonElement>("dynamics-sample");
+dynamics.addEventListener("change", () => { if (player) player.useScoreDynamics = dynamics.checked; });
 const seek = byId<HTMLSelectElement>("seek"), loopStart = byId<HTMLSelectElement>("loop-start"), loopEnd = byId<HTMLSelectElement>("loop-end"), loopToggle = byId<HTMLButtonElement>("loop-toggle");
 function updateLoopButton() {
   const active = !!player?.loopEnabled;
@@ -37,7 +40,7 @@ function report(message: string) {
 }
 function controls() {
   const state = player?.state;
-  file.disabled = sample.disabled = busy;
+  file.disabled = sample.disabled = dynamicsSample.disabled = busy;
   prepare.disabled = busy || !loaded || audioReady;
   play.disabled = busy || !audioReady || state === PlaybackState.PLAYING;
   pause.disabled = busy || !audioReady || state !== PlaybackState.PLAYING;
@@ -96,10 +99,12 @@ async function prepareAudio() {
   report("Loading instrument samples…");
   await player.loadScore(osmd);
   player.setBpm(Number(tempo.value));
-  audioReady = true; buildMixer(); fillMeasures(); report("Ready to play. Click a measure to cue it.");
+  player.useScoreDynamics = dynamics.checked;
+  audioReady = true; buildMixer(); fillMeasures(); report("Ready to play. Dynamic expressions detected: " + player.dynamicEventCount + ".");
 }
 file.addEventListener("change", () => { const f = file.files?.[0]; if (f) void task(async () => load(f, f.name)); file.value = ""; });
 sample.addEventListener("click", () => void task(async () => { const response = await fetch(sampleUrl); if (!response.ok) throw new Error("Sample unavailable"); await load(await response.blob(), "voice and piano sample"); }));
+dynamicsSample.addEventListener("click", () => void task(async () => { const response = await fetch(dynamicsUrl); if (!response.ok) throw new Error("Dynamics sample unavailable"); await load(await response.blob(), "dynamics test"); }));
 prepare.addEventListener("click", () => void task(prepareAudio));
 play.addEventListener("click", () => void task(async () => { await player!.play(); }));
 pause.addEventListener("click", () => void task(async () => { player!.pause(); }));

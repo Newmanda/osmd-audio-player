@@ -1,4 +1,5 @@
 import PlaybackScheduler from "./PlaybackScheduler";
+import { ScoreDynamics } from "./internals/ScoreDynamics";
 import { Cursor, OpenSheetMusicDisplay, MusicSheet, Note, Instrument, Voice } from "opensheetmusicdisplay";
 import { SoundfontPlayer } from "./players/SoundfontPlayer";
 import { InstrumentPlayer, PlaybackInstrument } from "./players/InstrumentPlayer";
@@ -39,6 +40,10 @@ export default class PlaybackEngine {
   private timeoutHandles: number[];
   private cursorStep = 0;
   private measureSteps: number[] = [];
+  private sourceTimes: number[] = [];
+  private scoreDynamics: ScoreDynamics;
+  public useScoreDynamics = true;
+  public get dynamicEventCount(): number { return this.scoreDynamics?.eventCount ?? 0; }
   private loop: { start: number; end: number } | undefined;
 
   public playbackSettings: PlaybackSettings;
@@ -99,6 +104,8 @@ export default class PlaybackEngine {
     this.setBpm(this.sheet.HasBPMInfo ? this.sheet.DefaultStartTempoInBpm : this.defaultBpm);
     this.currentIterationStep = this.cursorStep = 0;
     this.measureSteps = [];
+    this.sourceTimes = [];
+    this.scoreDynamics = new ScoreDynamics(this.sheet);
     this.loop = undefined;
 
     await this.loadInstruments();
@@ -262,6 +269,7 @@ export default class PlaybackEngine {
       const iterator = this.cursor.Iterator;
       const timestamp = iterator.CurrentEnrolledTimestamp.RealValue;
       this.measureSteps.push(iterator.CurrentMeasureIndex);
+      this.sourceTimes.push(iterator.CurrentSourceTimestamp.RealValue);
       this.scheduler.loadNotes(iterator.CurrentVoiceEntries || [], timestamp);
       scoreEnd = timestamp - iterator.CurrentRelativeInMeasureTimestamp.RealValue + iterator.CurrentMeasure.Duration.RealValue;
       this.cursor.next();
@@ -282,7 +290,9 @@ export default class PlaybackEngine {
       }
       const noteDuration = Math.min(getNoteDuration(note, this.wholeNoteLength), remainingSeconds * 1000);
       if (noteDuration === 0) continue;
-      const noteVolume = getNoteVolume(note);
+      const scoreGain = this.useScoreDynamics ? this.scoreDynamics.gain(note.ParentStaff?.idInMusicSheet, this.sourceTimes[step]) : 1;
+      const noteVolume = getNoteVolume(note) * scoreGain * this.playbackSettings.masterVolume;
+      if (!(noteVolume > 0)) continue;
       const noteArticulation = getNoteArticulationStyle(note);
 
       const midiPlaybackInstrument = (note as any).ParentVoiceEntry.ParentVoice.midiInstrumentId;
