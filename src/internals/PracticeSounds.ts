@@ -1,7 +1,7 @@
 /** Internal playback ID, deliberately outside General MIDI's 0–127 range. */
 export const CONCERT_GRAND=128;
 export const PIANO_SOUNDS=[0,CONCERT_GRAND] as const;
-export const VOCAL_SOUNDS=[73,68,60] as const;
+export const VOCAL_SOUNDS=[68,60] as const;
 export const soundLabel=(id:number):string=>({0:"Standard piano",128:"Concert grand",73:"Flute",68:"Oboe",60:"French horn"}[id] || "Other sound");
 type PartInfo={Name?:string;HasLyrics?:boolean;MidiInstrumentId?:number};
 export function partSoundChoices(part:PartInfo,index:number,focus:number):number[] {
@@ -22,3 +22,6 @@ export function initialPartSound(part:PartInfo,index:number,focus:number,previou
 export function pianoVelocity(gain:number):number {
   return Number.isFinite(gain)&&gain>0?Math.max(1,Math.min(127,Math.round(127*Math.sqrt(gain)))):0;
 }
+
+/** Independent concert-grand output calibration, without changing velocity layers. */
+export function grandTrimGain(db:number):number { return Math.pow(10,Math.max(-18,Math.min(12,Number.isFinite(db)?db:0))/20); }

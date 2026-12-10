@@ -23,6 +23,14 @@ let player: PlaybackEngine | undefined, loaded = false, busy = false, audioReady
 let originalBpm = 100;
 let selectedSounds=new Map<number,number>();
 let partGains=new Map<number,number>();
+const grandTrim=byId<HTMLInputElement>("grand-trim");
+try{const saved=localStorage.getItem("asc-concert-grand-trim-db");if(saved!==null&&Number.isFinite(Number(saved)))grandTrim.value=String(Math.max(-18,Math.min(12,Number(saved))));}catch{}
+function applyGrandTrim(){
+  const db=Number(grandTrim.value);
+  byId("grand-trim-value").textContent=(db>0?"+":"")+db+" dB";
+  player?.setConcertGrandTrim(db);
+}
+grandTrim.addEventListener("input",()=>{applyGrandTrim();try{localStorage.setItem("asc-concert-grand-trim-db",grandTrim.value);}catch{}});
 const balance=byId<HTMLSelectElement>("practice-balance"), focusPart=byId<HTMLSelectElement>("focus-part"), emphasis=byId<HTMLInputElement>("vocal-emphasis"), compression=byId<HTMLInputElement>("vocal-compression");
 function chosenFocus():number {
   if(!player)return -1;
@@ -117,6 +125,9 @@ function controls() {
   loopStart.disabled = loopEnd.disabled = loopToggle.disabled = busy || !audioReady || state === PlaybackState.PLAYING;
   mixer.querySelectorAll("input,select").forEach(e => (e as HTMLInputElement).disabled = busy || !audioReady);
   balance.disabled=focusPart.disabled=busy||!audioReady;
+  const grandActive=audioReady&&Array.from(selectedSounds.values()).includes(CONCERT_GRAND);
+  byId('grand-trim-row').hidden=!grandActive;
+  grandTrim.disabled=busy||!grandActive;
   emphasis.disabled=compression.disabled=balance.disabled||balance.value!=="emphasized"||chosenFocus()<0;
 }
 async function task(fn: () => Promise<void>) {
@@ -173,6 +184,7 @@ function buildMixer() {
 async function prepareAudio() {
   if (!player) {
     player = new PlaybackEngine();
+    applyGrandTrim();
     player.on(PlaybackEvent.STATE_CHANGE, state => { report("Playback: " + state); controls(); });
   }
   audioReady = false;
@@ -280,4 +292,5 @@ transpose.addEventListener("change", () => void task(async () => {
   await prepareAudio();
   report("Transposition: " + amount + " semitones. Ready to play.");
 }));
+applyGrandTrim();
 controls();

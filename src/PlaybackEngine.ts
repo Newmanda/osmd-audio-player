@@ -151,6 +151,8 @@ export default class PlaybackEngine {
     return this.availableInstruments.find(i => i.midiId === (voice as any).midiInstrumentId);
   }
 
+  public setConcertGrandTrim(db:number) { this.instrumentPlayer.setConcertGrandTrim?.(db); }
+
   public async setInstrument(voice: Voice, midiInstrumentId: number): Promise<void> {
     await this.instrumentPlayer.load(midiInstrumentId);
     (voice as any).midiInstrumentId = midiInstrumentId;

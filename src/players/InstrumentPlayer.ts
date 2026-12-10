@@ -9,6 +9,7 @@ export interface PlaybackInstrument {
 
 export interface InstrumentPlayer {
   instruments: PlaybackInstrument[];
+  setConcertGrandTrim?: (db:number)=>void;
   init: (audioContext: IAudioContext) => void;
   load: (midiId: number) => Promise<void>;
   schedule: (midiId: number, time: number, notes: NotePlaybackInstruction[]) => void;

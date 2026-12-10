@@ -1,9 +1,9 @@
-import {CONCERT_GRAND,partSoundChoices,initialPartSound,pianoVelocity} from "./PracticeSounds";
+import {CONCERT_GRAND,partSoundChoices,initialPartSound,pianoVelocity,grandTrimGain} from "./PracticeSounds";
 describe("curated practice sounds",()=>{
- test("vocal part only offers flute, oboe, horn, even if original program is piano",()=>{
+ test("vocal part only offers oboe and horn, even if original program is piano",()=>{
    const part={Name:"Voice",MidiInstrumentId:0,HasLyrics:true};
-   expect(partSoundChoices(part,0,0)).toEqual([73,68,60]);
-   expect(initialPartSound(part,0,0)).toBe(73);
+   expect(partSoundChoices(part,0,0)).toEqual([68,60]);
+   expect(initialPartSound(part,0,0)).toBe(68);
    expect(initialPartSound(part,0,0,60)).toBe(60);
  });
  test("piano offers exactly standard and concert grand, preserves concert choice",()=>{
@@ -14,7 +14,13 @@ describe("curated practice sounds",()=>{
    expect(initialPartSound(part,1,0,73)).toBe(0);
  });
  test("manual focus takes precedence over a generic original program",()=>{
-   expect(partSoundChoices({Name:"Part 2",MidiInstrumentId:0},1,1)).toEqual([73,68,60]);
+   expect(partSoundChoices({Name:"Part 2",MidiInstrumentId:0},1,1)).toEqual([68,60]);
+ });
+ test("concert grand trim is neutral at zero, independent of MIDI velocity",()=>{
+   expect(grandTrimGain(0)).toBe(1);
+   expect(grandTrimGain(-6)).toBeCloseTo(.5012,4);
+   expect(grandTrimGain(6)).toBeCloseTo(1.9953,4);
+   expect(grandTrimGain(100)).toBeCloseTo(grandTrimGain(12));
  });
  test("velocity mapping is monotonic, bounded and leaves mute silent",()=>{
    expect(pianoVelocity(0)).toBe(0);
