@@ -9,6 +9,8 @@ const play = byId<HTMLButtonElement>("play"), pause = byId<HTMLButtonElement>("p
 const tempo = byId<HTMLInputElement>("tempo"), transpose = byId<HTMLInputElement>("transpose"), mixer = byId("mixer");
 const osmd = new OpenSheetMusicDisplay(byId("score"), { autoResize: true, drawTitle: true, followCursor: true });
 osmd.TransposeCalculator = new TransposeCalculator();
+const follow = byId<HTMLInputElement>("follow");
+follow.addEventListener("change", () => { osmd.FollowCursor = follow.checked; });
 let player: PlaybackEngine | undefined, loaded = false, busy = false, audioReady = false;
 let originalBpm = 100;
 function report(message: string) {
@@ -82,6 +84,24 @@ prepare.addEventListener("click", () => void task(prepareAudio));
 play.addEventListener("click", () => void task(async () => { await player!.play(); }));
 pause.addEventListener("click", () => void task(async () => { player!.pause(); }));
 stop.addEventListener("click", () => void task(async () => { await player!.stop(); }));
+// Transport shortcuts work even when the score is far below the toolbar.
+document.addEventListener("keydown", event => {
+  if (event.defaultPrevented || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+  if (!audioReady || busy || !player) return;
+  const target = event.target instanceof HTMLElement ? event.target : null;
+  // Do not intercept typing, slider/select operation, or editable content.
+  if (target?.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])")) return;
+  if (event.code === "Space" || event.key === " ") {
+    // Preserve native keyboard activation for other buttons and links.
+    if (target?.closest("a, button, summary") && !target.closest("#play, #pause, #stop")) return;
+    event.preventDefault();
+    if (player.state === PlaybackState.PLAYING) pause.click();
+    else play.click();
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    stop.click();
+  }
+});
 tempo.addEventListener("change", () => { const value = Math.max(20, Math.min(240, Number(tempo.value) || originalBpm)); tempo.value = String(value); player?.setBpm(value); });
 transpose.addEventListener("change", () => void task(async () => {
   const amount = Math.max(-12, Math.min(12, Math.round(Number(transpose.value) || 0))); transpose.value = String(amount);
