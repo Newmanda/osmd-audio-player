@@ -1,5 +1,6 @@
-import { DynamicEnum, ContDynamicEnum, MusicSheet } from "opensheetmusicdisplay";
+import { DynamicEnum, ContDynamicEnum, MusicSheet, MusicSheetReader, IXmlElement } from "opensheetmusicdisplay";
 import { compileDynamics, ScoreDynamics } from "./ScoreDynamics";
+import { readFileSync } from "fs";
 describe("score dynamics",()=>{
   test("unmarked scores retain previous gain",()=>expect(compileDynamics([])(4)).toBe(1));
   test("written markings persist until the next mark",()=>{
@@ -36,5 +37,30 @@ describe("score dynamics",()=>{
       TimestampSortedDynamicExpressionsList:[mark(0,DynamicEnum.p,0),mark(1,DynamicEnum.f,100)]} as unknown as MusicSheet);
     expect(d.gain(0,0)).toBeCloseTo(.4);
     expect(d.gain(1,0)).toBeCloseTo(90/127);
+  });
+});
+
+describe("actual MusicXML dynamics test score", () => {
+  test("reads written marks and hairpins from OSMD's parsed source measures", () => {
+    const xml = readFileSync("demos/compatibility/dynamics.musicxml", "utf8");
+    const document = new DOMParser().parseFromString(xml, "text/xml");
+    const reader = new MusicSheetReader();
+    const sheet = reader.createMusicSheet(new IXmlElement(document.documentElement), "dynamics.musicxml");
+    if (!sheet) throw reader.ReadingError || new Error("Score failed to parse");
+    const d = new ScoreDynamics(sheet);
+    expect(d.eventCount).toBe(6);
+    const [voice, piano] = sheet.Instruments;
+    const voiceId = voice.Staves[0].idInMusicSheet;
+    const rightId = piano.Staves[0].idInMusicSheet;
+    const leftId = piano.Staves[1].idInMusicSheet;
+    expect(d.gain(voiceId, 0)).toBeCloseTo(.70);
+    expect(d.gain(voiceId, 5)).toBeCloseTo(.70);
+    expect(d.gain(rightId, 0)).toBeCloseTo(.40);
+    expect(d.gain(rightId, 2)).toBeGreaterThan(.40);
+    expect(d.gain(rightId, 2)).toBeLessThan(.85);
+    expect(d.gain(rightId, 3)).toBeCloseTo(.85);
+    expect(d.gain(rightId, 5)).toBeCloseTo(.28);
+    expect(d.gain(leftId, 2)).toBeCloseTo(d.gain(rightId, 2));
+    expect(d.gain(leftId, 5)).toBeCloseTo(.28);
   });
 });

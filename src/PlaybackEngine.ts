@@ -44,6 +44,17 @@ export default class PlaybackEngine {
   private scoreDynamics: ScoreDynamics;
   public useScoreDynamics = true;
   public get dynamicEventCount(): number { return this.scoreDynamics?.eventCount ?? 0; }
+  /** Diagnostic gain ranges over the actual cursor timeline, before mixer settings. */
+  public get dynamicSummary(): string[] {
+    return this.scoreInstruments.map(part => {
+      let lo = Infinity, hi = -Infinity;
+      for (const staff of part.Staves || []) for (const time of this.sourceTimes) {
+        const gain = this.scoreDynamics.gain(staff.idInMusicSheet, time);
+        lo = Math.min(lo, gain); hi = Math.max(hi, gain);
+      }
+      return (part.Name || 'Part') + ': ' + (Number.isFinite(lo) ? Math.round(lo*100)+'–'+Math.round(hi*100)+'% gain' : 'no events');
+    });
+  }
   private loop: { start: number; end: number } | undefined;
 
   public playbackSettings: PlaybackSettings;

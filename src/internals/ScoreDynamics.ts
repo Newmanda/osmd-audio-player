@@ -57,7 +57,32 @@ export class ScoreDynamics {
   constructor(sheet: MusicSheet) {
     const byStaff = new Map<number,DynamicEvent[]>();
     let count=0;
+    // The iterator's sorted playback list may be empty in the standalone renderer.
+    // Read expressions attached to source measures first, then supplement with the
+    // sorted list. Global staff array indices are the same as Staff.idInMusicSheet.
+    const containers: Array<Pick<MusicSheet['TimestampSortedDynamicExpressionsList'][number], 'staffNumber' | 'instantaneousDynamicExpression' | 'continuousDynamicExpression'>> = [];
+    const seen = new Set<object>();
+    for (const measure of sheet.SourceMeasures || []) {
+      (measure.StaffLinkedExpressions || []).forEach((expressions, staffNumber) => {
+        for (const multi of expressions || []) {
+          const mark = multi.InstantaneousDynamic;
+          const hairpin = multi.StartingContinuousDynamic;
+          if (mark && !seen.has(mark)) {
+            seen.add(mark);
+            containers.push({staffNumber, instantaneousDynamicExpression: mark, continuousDynamicExpression: undefined});
+          }
+          if (hairpin && !seen.has(hairpin)) {
+            seen.add(hairpin);
+            containers.push({staffNumber, instantaneousDynamicExpression: undefined, continuousDynamicExpression: hairpin});
+          }
+        }
+      });
+    }
     for (const container of sheet.TimestampSortedDynamicExpressionsList || []) {
+      const expression = container.instantaneousDynamicExpression || container.continuousDynamicExpression;
+      if (expression && !seen.has(expression)) { seen.add(expression); containers.push(container); }
+    }
+    for (const container of containers) {
       const staff=container.staffNumber;
       const mark=container.instantaneousDynamicExpression;
       const hairpin=container.continuousDynamicExpression;

@@ -100,7 +100,7 @@ async function prepareAudio() {
   await player.loadScore(osmd);
   player.setBpm(Number(tempo.value));
   player.useScoreDynamics = dynamics.checked;
-  audioReady = true; buildMixer(); fillMeasures(); report("Ready to play. Dynamic expressions detected: " + player.dynamicEventCount + ".");
+  audioReady = true; buildMixer(); fillMeasures(); report("Ready to play. Dynamic expressions detected: " + player.dynamicEventCount + ". " + player.dynamicSummary.join("; "));
 }
 file.addEventListener("change", () => { const f = file.files?.[0]; if (f) void task(async () => load(f, f.name)); file.value = ""; });
 sample.addEventListener("click", () => void task(async () => { const response = await fetch(sampleUrl); if (!response.ok) throw new Error("Sample unavailable"); await load(await response.blob(), "voice and piano sample"); }));
