@@ -24,7 +24,7 @@ let originalBpm = 100;
 let selectedSounds=new Map<number,number>();
 let partGains=new Map<number,number>();
 const grandTrim=byId<HTMLInputElement>("grand-trim");
-try{const saved=localStorage.getItem("asc-concert-grand-trim-db");if(saved!==null&&Number.isFinite(Number(saved)))grandTrim.value=String(Math.max(-18,Math.min(12,Number(saved))));}catch{}
+try{const saved=localStorage.getItem("asc-concert-grand-trim-db");if(saved!==null&&Number.isFinite(Number(saved)))grandTrim.value=String(Math.max(-48,Math.min(12,Number(saved))));}catch{}
 function applyGrandTrim(){
   const db=Number(grandTrim.value);
   const total=instrumentCalibrationDb(CONCERT_GRAND)+db;
