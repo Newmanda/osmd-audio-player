@@ -56,7 +56,9 @@ function report(message: string) {
 function controls() {
   const state = player?.state;
   file.disabled = sample.disabled = dynamicsSample.disabled = tempoSample.disabled = expressionSample.disabled = busy;
-  prepare.disabled = busy || !loaded || audioReady;
+  // Only expose a retry if a rendered score could not prepare its audio.
+  prepare.hidden = busy || !loaded || audioReady;
+  prepare.disabled = prepare.hidden;
   play.disabled = busy || !audioReady || state === PlaybackState.PLAYING;
   pause.disabled = busy || !audioReady || state !== PlaybackState.PLAYING;
   stop.disabled = busy || !audioReady;
@@ -86,7 +88,7 @@ async function load(data: Blob, name: string) {
   loaded = true;
   originalBpm = new ScoreTempo(osmd.Sheet).initialBpm;
   tempo.value = String(originalBpm); showTempoPercent();
-  report("Score rendered. Select Prepare audio to load instrument samples.");
+  await prepareAudio();
 }
 function buildMixer() {
   mixer.replaceChildren();
@@ -115,7 +117,8 @@ async function prepareAudio() {
     player = new PlaybackEngine();
     player.on(PlaybackEvent.STATE_CHANGE, state => { report("Playback: " + state); controls(); });
   }
-  report("Loading instrument samples…");
+  audioReady = false;
+  report("Score rendered. Loading audio automatically…");
   await player.loadScore(osmd);
   player.setBpm(Number(tempo.value));
   player.useScoreDynamics = dynamics.checked;
@@ -204,7 +207,7 @@ transpose.addEventListener("change", () => void task(async () => {
   if (wasReady) await player!.stop();
   audioReady = false;
   osmd.Sheet.Transpose = amount; osmd.updateGraphic(); osmd.render(); osmd.cursor.hide();
-  if (wasReady) await prepareAudio();
-  report("Transposition: " + amount + " semitones. Verify displayed and sounding pitches.");
+  await prepareAudio();
+  report("Transposition: " + amount + " semitones. Ready to play.");
 }));
 controls();
