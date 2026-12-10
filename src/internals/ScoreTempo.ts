@@ -99,6 +99,15 @@ export class ScoreTempo {
     return s.from+(s.to-s.from)*f;
   }
   bpmAt(time: number): number { return this.value(this.segmentAt(time),time); }
+  /** Whether a written slowing ramp is already active within the proposed lead-in.
+   * Stop considering a ramp once a later tempo instruction supersedes it.
+   */
+  hasWrittenSlowdown(a:number,b:number):boolean {
+    return this.segments.some((s,i)=>{
+      const end=Math.min(s.end,this.segments[i+1]?.start ?? Infinity);
+      return s.to<s.from-1e-8 && Math.min(b,end)>Math.max(a,s.start)+1e-8;
+    });
+  }
   /** Duration expressed in equivalent whole notes at the original initial BPM. */
   duration(a: number,b: number): number {
     if (!(b>a)) return 0;

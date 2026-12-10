@@ -52,19 +52,22 @@ export default class PlaybackEngine {
   private scoreEnd = 0;
   private useFermatas = true;
   private fermataFactor = 1.5;
+  private fermataAnticipation = .15;
   public useSustainPedal = true;
   public get fermataCount():number { return this.scoreFermatas?.eventCount ?? 0; }
   public get pedalCount():number { return this.scorePedals?.eventCount ?? 0; }
-  public setFermatas(enabled:boolean,factor=1.5) {
+  public setFermatas(enabled:boolean,factor=1.5,anticipation=.15) {
     if(this.state===PlaybackState.PLAYING)return;
     this.useFermatas=enabled;
     this.fermataFactor=Number.isFinite(factor)?Math.max(1,Math.min(3,factor)):1.5;
+    this.fermataAnticipation=Number.isFinite(anticipation)?Math.max(0,Math.min(.4,anticipation)):.15;
     this.rebuildTimeMap();
   }
   private rebuildTimeMap() {
     if(!this.scheduler || !this.scoreTempo || !this.scoreFermatas)return;
     const base=this.useScoreTempo?this.scoreTempo:{duration:(a:number,b:number)=>Math.max(0,b-a)};
-    const duration=this.useFermatas?{duration:(a:number,b:number)=>this.scoreFermatas.duration(base,a,b,this.fermataFactor)}:base;
+    const duration=this.useFermatas?this.scoreFermatas.withAnticipation(base,this.fermataFactor,this.fermataAnticipation,
+      this.useScoreTempo?(a,b)=>this.scoreTempo.hasWrittenSlowdown(a,b):undefined):base;
     this.unfoldedTempo=new UnfoldedTempo(duration,this.enrolledTimes,this.sourceTimes,this.scoreEnd);
     this.scheduler.setTimeMap(t=>this.unfoldedTempo.at(t));
   }

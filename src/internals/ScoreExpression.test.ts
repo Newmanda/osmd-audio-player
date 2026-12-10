@@ -41,3 +41,32 @@ describe("fermatas and pedal in actual MusicXML",()=>{
     expect(p.release(piano,3,3.25)).toBeCloseTo(4);
   });
 });
+
+describe("fermata anticipation",()=>{
+  test("slows the last two quarter beats progressively, then keeps the chosen hold and restores tempo",()=>{
+    const sheet=read(),f=new ScoreFermatas(sheet),base=new ScoreTempo(sheet);
+    const map=f.withAnticipation(base,1.5,.15);
+    expect(map.duration(2,2.5)).toBeCloseTo(.5);
+    expect(map.duration(2.5,2.75)).toBeGreaterThan(.25);
+    expect(map.duration(2.75,3)).toBeGreaterThan(map.duration(2.5,2.75));
+    expect(map.duration(2.5,3)).toBeCloseTo(.5*Math.log(1/.85)/.15,9);
+    expect(map.duration(3,3.5)).toBeCloseTo(.75);
+    // The following half note also leads immediately to the next fermata.
+    expect(map.duration(3.5,4)).toBeGreaterThan(.5);
+    expect(map.duration(2.5,3)).toBeCloseTo(map.duration(2.5,2.631)+map.duration(2.631,3),10);
+    expect(f.withAnticipation(base,1.5,0).duration(2.5,3)).toBeCloseTo(.5);
+  });
+  test("actual written ritardando suppresses the automatic lead-in",()=>{
+    const xml=readFileSync("demos/compatibility/expression.musicxml","utf8")
+      .replace('<measure number="3">','<measure number="3"><direction><direction-type><words>rit.</words></direction-type></direction>');
+    const doc=new DOMParser().parseFromString(xml,"text/xml");
+    const reader=new MusicSheetReader();
+    const sheet=reader.createMusicSheet(new IXmlElement(doc.documentElement),"written-rit.musicxml");
+    if(!sheet)throw reader.ReadingError||new Error("Score could not be parsed");
+    const base=new ScoreTempo(sheet),f=new ScoreFermatas(sheet);
+    expect(base.hasWrittenSlowdown(2.5,3)).toBe(true);
+    const map=f.withAnticipation(base,1.5,.15,(a,b)=>base.hasWrittenSlowdown(a,b));
+    expect(map.duration(2.5,3)).toBeCloseTo(base.duration(2.5,3),10);
+    expect(map.duration(3,3.5)).toBeCloseTo(base.duration(3,3.5)*1.5);
+  });
+});

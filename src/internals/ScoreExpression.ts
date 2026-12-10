@@ -29,6 +29,39 @@ export class ScoreFermatas {
       else this.spans.push({...span});
     }
   }
+  /** Compile optional anticipation once, rather than changing the marked hold itself.
+   * Lead-ins never overlap a preceding fermata, and a written ritardando wins.
+   * Each fixed subdivision approximates a linear BPM ramp by its exact mean
+   * reciprocal tempo. Fixed boundaries make duration additive even when a
+   * cursor step, note release, or seek splits the interval.
+   */
+  withAnticipation(base:DurationMap,factor=1.5,strength=.15,
+    writtenSlowdown?:(a:number,b:number)=>boolean):DurationMap {
+    const amount=Number.isFinite(strength)?Math.max(0,Math.min(.4,strength)):0;
+    const cells: {start:number;end:number;extra:number}[]=[];
+    let previousEnd=0;
+    for(const span of this.spans) {
+      const start=Math.max(0,previousEnd,span.start-.5),end=span.start;
+      previousEnd=span.end;
+      if(amount===0 || end<=start+EPS || writtenSlowdown?.(start,end))continue;
+      const divisions=32;
+      for(let i=0;i<divisions;i++){
+        const x=start+(end-start)*i/divisions,y=start+(end-start)*(i+1)/divisions;
+        const p=1-amount*i/divisions,q=1-amount*(i+1)/divisions;
+        const extra=Math.log(p/q)/(p-q)-1;
+        cells.push({start:x,end:y,extra});
+      }
+    }
+    return {duration:(a,b)=>{
+      let result=this.duration(base,a,b,factor);
+      for(const cell of cells){
+        if(cell.start>=b)break;
+        const start=Math.max(a,cell.start),end=Math.min(b,cell.end);
+        if(end>start)result+=cell.extra*base.duration(start,end);
+      }
+      return result;
+    }};
+  }
   /** Stretch the written interval by 50% by default; never multiply overlapping fermatas. */
   duration(base:DurationMap,a:number,b:number,factor=1.5):number {
     let result=base.duration(a,b);

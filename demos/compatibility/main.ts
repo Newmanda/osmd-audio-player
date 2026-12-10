@@ -29,9 +29,11 @@ follow.addEventListener("change", () => { osmd.FollowCursor = follow.checked; })
 let player: PlaybackEngine | undefined, loaded = false, busy = false, audioReady = false;
 let originalBpm = 100;
 const fermatas=byId<HTMLInputElement>('score-fermatas'), fermataLength=byId<HTMLSelectElement>('fermata-length'), pedal=byId<HTMLInputElement>('score-pedal'), expressionSample=byId<HTMLButtonElement>('expression-sample');
-function applyHolds(){player?.setFermatas(fermatas.checked,Number(fermataLength.value));}
+const fermataRit=byId<HTMLSelectElement>('fermata-rit');
+function applyHolds(){player?.setFermatas(fermatas.checked,Number(fermataLength.value),Number(fermataRit.value)); controls();}
 fermatas.addEventListener('change',applyHolds);
 fermataLength.addEventListener('change',applyHolds);
+fermataRit.addEventListener('change',applyHolds);
 pedal.addEventListener('change',()=>{if(player)player.useSustainPedal=pedal.checked;});
 const scoreTempo = byId<HTMLInputElement>('score-tempo'), tempoSample = byId<HTMLButtonElement>('tempo-sample');
 function showTempoPercent() { byId('tempo-percent').textContent = '('+Math.round(Number(tempo.value)/originalBpm*100)+'%)'; }
@@ -69,7 +71,8 @@ function controls() {
   stop.disabled = busy || !audioReady;
   tempo.disabled = busy || !audioReady || state === PlaybackState.PLAYING;
   scoreTempo.disabled = busy || !audioReady || state === PlaybackState.PLAYING;
-  fermatas.disabled = fermataLength.disabled = pedal.disabled = busy || !audioReady || state === PlaybackState.PLAYING;
+  fermatas.disabled = pedal.disabled = busy || !audioReady || state === PlaybackState.PLAYING;
+  fermataLength.disabled = fermataRit.disabled = fermatas.disabled || !fermatas.checked;
   transpose.disabled = busy || !loaded || state === PlaybackState.PLAYING;
   measureNumbers.disabled = busy || state === PlaybackState.PLAYING;
   seek.disabled = busy || !audioReady;
