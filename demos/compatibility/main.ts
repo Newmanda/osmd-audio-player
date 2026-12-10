@@ -32,12 +32,12 @@ async function task(fn: () => Promise<void>) {
   try { await fn(); } catch (error) { report("Error: " + (error instanceof Error ? error.message : String(error))); console.error(error); }
   finally { busy = false; controls(); }
 }
-async function load(data: string | ArrayBuffer, name: string) {
+async function load(data: Blob, name: string) {
   if (audioReady && player) await player.stop();
   loaded = audioReady = false; mixer.replaceChildren(); controls();
   report("Loading " + name);
-  // OSMD accepts XML text or a Blob containing compressed MusicXML.
-  await osmd.load(typeof data === "string" ? data : new Blob([data]));
+  // Pass local file data as a Blob so OSMD never interprets arbitrary file text as a URL.
+  await osmd.load(data);
   osmd.Sheet.Transpose = 0; transpose.value = "0"; osmd.render(); osmd.cursor.hide();
   loaded = true;
   originalBpm = osmd.Sheet.HasBPMInfo ? osmd.Sheet.DefaultStartTempoInBpm : 100;
@@ -76,8 +76,8 @@ async function prepareAudio() {
   player.setBpm(Number(tempo.value));
   audioReady = true; buildMixer(); report("Ready to play.");
 }
-file.addEventListener("change", () => { const f = file.files?.[0]; if (f) void task(async () => load(f.name.toLowerCase().endsWith(".mxl") ? await f.arrayBuffer() : await f.text(), f.name)); file.value = ""; });
-sample.addEventListener("click", () => void task(async () => { const response = await fetch(sampleUrl); if (!response.ok) throw new Error("Sample unavailable"); await load(await response.text(), "voice and piano sample"); }));
+file.addEventListener("change", () => { const f = file.files?.[0]; if (f) void task(async () => load(f, f.name)); file.value = ""; });
+sample.addEventListener("click", () => void task(async () => { const response = await fetch(sampleUrl); if (!response.ok) throw new Error("Sample unavailable"); await load(await response.blob(), "voice and piano sample"); }));
 prepare.addEventListener("click", () => void task(prepareAudio));
 play.addEventListener("click", () => void task(async () => { await player!.play(); }));
 pause.addEventListener("click", () => void task(async () => { player!.pause(); }));
