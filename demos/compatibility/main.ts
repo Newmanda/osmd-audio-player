@@ -10,7 +10,18 @@ const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) 
 const file = byId<HTMLInputElement>("file"), sample = byId<HTMLButtonElement>("sample"), prepare = byId<HTMLButtonElement>("prepare");
 const play = byId<HTMLButtonElement>("play"), pause = byId<HTMLButtonElement>("pause"), stop = byId<HTMLButtonElement>("stop");
 const tempo = byId<HTMLInputElement>("tempo"), transpose = byId<HTMLInputElement>("transpose"), mixer = byId("mixer");
-const osmd = new OpenSheetMusicDisplay(byId("score"), { autoResize: true, drawTitle: true, followCursor: true });
+const measureNumbers = byId<HTMLSelectElement>("measure-numbers");
+const measureNumberPreferenceKey = "osmd-audio-player.measure-numbers";
+try {
+  const saved = localStorage.getItem(measureNumberPreferenceKey);
+  if (saved === "system" || saved === "every" || saved === "none") measureNumbers.value = saved;
+} catch { /* Storage can be unavailable in private or restricted browsers. */ }
+function measureNumberOptions() {
+  return { drawMeasureNumbers: measureNumbers.value !== "none",
+    drawMeasureNumbersOnlyAtSystemStart: measureNumbers.value === "system",
+    measureNumberInterval: 1 };
+}
+const osmd = new OpenSheetMusicDisplay(byId("score"), { autoResize: true, drawTitle: true, followCursor: true, ...measureNumberOptions() });
 osmd.TransposeCalculator = new TransposeCalculator();
 const follow = byId<HTMLInputElement>("follow");
 follow.addEventListener("change", () => { osmd.FollowCursor = follow.checked; });
@@ -53,6 +64,7 @@ function controls() {
   tempo.disabled = busy || !audioReady || state === PlaybackState.PLAYING;
   scoreTempo.disabled = busy || !audioReady || state === PlaybackState.PLAYING;
   transpose.disabled = busy || !loaded || state === PlaybackState.PLAYING;
+  measureNumbers.disabled = busy || state === PlaybackState.PLAYING;
   seek.disabled = busy || !audioReady;
   loopStart.disabled = loopEnd.disabled = loopToggle.disabled = busy || !audioReady || state === PlaybackState.PLAYING;
   mixer.querySelectorAll("input,select").forEach(e => (e as HTMLInputElement).disabled = busy || !audioReady);
@@ -69,6 +81,7 @@ async function load(data: Blob, name: string) {
   report("Loading " + name);
   // Pass local file data as a Blob so OSMD never interprets arbitrary file text as a URL.
   await osmd.load(data);
+  osmd.setOptions(measureNumberOptions());
   osmd.Sheet.Transpose = 0; transpose.value = "0"; osmd.render(); osmd.cursor.hide();
   loaded = true;
   originalBpm = new ScoreTempo(osmd.Sheet).initialBpm;
@@ -183,6 +196,16 @@ document.addEventListener("keydown", event => {
     stop.click();
   }
 });
+measureNumbers.addEventListener("change", () => void task(async () => {
+  try { localStorage.setItem(measureNumberPreferenceKey, measureNumbers.value); } catch { /* optional preference */ }
+  osmd.setOptions(measureNumberOptions());
+  if (loaded) {
+    // render(), unlike updateGraphic(), preserves the cursor's iterator position.
+    const followBefore = osmd.FollowCursor;
+    osmd.FollowCursor = false;
+    try { osmd.render(); } finally { osmd.FollowCursor = followBefore; }
+  }
+}));
 tempo.addEventListener("change", () => { const value = Math.max(20, Math.min(240, Number(tempo.value) || originalBpm)); tempo.value = String(value); player?.setBpm(value); showTempoPercent(); });
 transpose.addEventListener("change", () => void task(async () => {
   const amount = Math.max(-12, Math.min(12, Math.round(Number(transpose.value) || 0))); transpose.value = String(amount);
