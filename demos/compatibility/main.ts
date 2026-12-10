@@ -113,13 +113,28 @@ function cueMeasure(index: number) {
   });
 }
 seek.addEventListener("change", () => { cueMeasure(Number(seek.value)); seek.blur(); });
-loopToggle.addEventListener("click", () => void task(async () => {
+loopToggle.addEventListener("click", event => {
+  // A mouse/touch click should return keyboard transport control to the score.
+  // Keyboard activation retains normal button behavior and focus.
+  const pointerActivated = event.detail > 0;
+  if (pointerActivated) loopToggle.blur();
+  void task(async () => {
   if (player!.loopEnabled) { player!.clearLoop(); report("Loop disabled."); }
   else if (player!.setLoop(Number(loopStart.value), Number(loopEnd.value))) {
     seek.value = loopStart.value; report("Loop enabled: measures " + loopStart.selectedOptions[0]?.textContent + "–" + loopEnd.selectedOptions[0]?.textContent + ". Press Space or Play.");
   } else report("Choose a valid range of measures.");
   updateLoopButton();
-}));
+  }).finally(() => {
+    if (pointerActivated) {
+      const focused = document.activeElement;
+      if (focused === loopToggle || focused === document.body || !focused) {
+        const score = byId("score");
+        score.tabIndex = -1;
+        score.focus({ preventScroll: true });
+      }
+    }
+  });
+});
 for (const field of [loopStart, loopEnd]) field.addEventListener("change", () => { if (player?.loopEnabled) { player.clearLoop(); updateLoopButton(); report("Loop range changed. Enable loop again."); } });
 byId("score").addEventListener("click", event => {
   if (!audioReady || busy || !player) return;
