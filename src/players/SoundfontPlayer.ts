@@ -6,7 +6,7 @@ import supportedSoundfontInstruments from "./musyngkiteInstruments";
 import * as Soundfont from "soundfont-player";
 import { SplendidGrandPiano, CacheStorage } from "smplr";
 import type { SplendidGrandPiano as GrandPiano } from "smplr";
-import { CONCERT_GRAND, pianoVelocity, concertGrandOutputVolume } from "../internals/PracticeSounds";
+import { CONCERT_GRAND, pianoVelocity, grandTrimGain, instrumentCalibrationGain } from "../internals/PracticeSounds";
 
 export class SoundfontPlayer implements InstrumentPlayer {
   public instruments: PlaybackInstrument[];
@@ -17,9 +17,10 @@ export class SoundfontPlayer implements InstrumentPlayer {
   private grandLoading: Promise<void>; 
   private pianoNoteId=0;
   private grandTrimDb=0;
+  private grandOutput?: GainNode;
   public setConcertGrandTrim(db:number) {
     this.grandTrimDb=db;
-    if(this.grand)this.grand.output.volume=concertGrandOutputVolume(db);
+    if(this.grandOutput)this.grandOutput.gain.setTargetAtTime(grandTrimGain(db)*instrumentCalibrationGain(CONCERT_GRAND),this.audioContext.currentTime,.02);
   }
 
   constructor() {
@@ -59,16 +60,20 @@ export class SoundfontPlayer implements InstrumentPlayer {
     if(!this.grandLoading)this.grandLoading=(async()=>{
       // Both backends share the same clock and destination.
       const context=this.audioContext as unknown as AudioContext;
+      const output=context.createGain();
+      output.gain.value=grandTrimGain(this.grandTrimDb)*instrumentCalibrationGain(CONCERT_GRAND);
+      output.connect(context.destination);
       const piano=SplendidGrandPiano(context,{
-        storage:CacheStorage("asc-splendid-grand-v1"), decayTime:.25,volume:concertGrandOutputVolume(this.grandTrimDb),maxVoices:96
+        storage:CacheStorage("asc-splendid-grand-v1"), decayTime:.25,volume:100,maxVoices:96,destination:output
       });
       try{
         await piano.ready;
         if(piano.loadProgress.total>0&&piano.loadProgress.loaded===0)throw new Error("No piano samples loaded");
         this.grand=piano;
-        piano.output.volume=concertGrandOutputVolume(this.grandTrimDb);
+        this.grandOutput=output;
+        output.gain.value=grandTrimGain(this.grandTrimDb)*instrumentCalibrationGain(CONCERT_GRAND);
         this.instruments.find(i=>i.midiId===CONCERT_GRAND).loaded=true;
-      }catch(error){piano.dispose();throw error;}
+      }catch(error){piano.dispose();output.disconnect();throw error;}
     })();
     try{await this.grandLoading;}finally{this.grandLoading=undefined;}
   }

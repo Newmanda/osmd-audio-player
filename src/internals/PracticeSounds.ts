@@ -24,19 +24,11 @@ export function pianoVelocity(gain:number):number {
 }
 
 /** Independent concert-grand output calibration, without changing velocity layers. */
-export function grandTrimGain(db:number):number { return Math.pow(10,Math.max(-48,Math.min(12,Number.isFinite(db)?db:0))/20); }
+export function grandTrimGain(db:number):number { return Math.pow(10,Math.max(-18,Math.min(12,Number.isFinite(db)?db:0))/20); }
 
 /** Initial relative level calibration, to be refined by listening tests.
  * Fixed trims act after written dynamics and practice balance; do not affect pitch
  * or the concert grand's velocity-layer selection.
  */
-export const instrumentCalibrationDb=(id:number):number=>id===CONCERT_GRAND?-24:0;
+export const instrumentCalibrationDb=(id:number):number=>id===CONCERT_GRAND?-23:0;
 export const instrumentCalibrationGain=(id:number):number=>Math.pow(10,instrumentCalibrationDb(id)/20);
-
-/** Convert total amplitude trim to smplr's own quadratic MIDI output-volume scale.
- * The original untrimmed instrument used output.volume=100. Applying the trim
- * at the sampler's own output avoids relying on an extra destination node.
- */
-export function concertGrandOutputVolume(db:number):number {
-  return 100*Math.sqrt(grandTrimGain(db)*instrumentCalibrationGain(CONCERT_GRAND));
-}
