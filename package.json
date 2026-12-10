@@ -6,7 +6,7 @@
   "types": "dist/index.d.ts",
   "scripts": {
     "dev": "tsc -w",
-    "test": "jest",
+    "test": "jest --roots src",
     "prepare": "npm run build",
     "build": "tsc -p tsconfig.build.json",
     "build-umd": "rollup -c rollup.umd.config.js",
@@ -33,7 +33,7 @@
     "music notation"
   ],
   "dependencies": {
-    "opensheetmusicdisplay": "^0.8.4",
+    "opensheetmusicdisplay": "3.0.0",
     "soundfont-player": "^0.12.0",
     "standardized-audio-context": "^24.1.25"
   },
@@ -52,6 +52,6 @@
     "rollup-plugin-terser": "^7.0.2",
     "ts-mockito": "^2.5.0",
     "tslib": "^2.0.1",
-    "typescript": "^3.7.5"
+    "typescript": "5.9.3"
   }
 }
