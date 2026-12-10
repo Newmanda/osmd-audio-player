@@ -46,3 +46,55 @@ describe("score-timestamp scheduling", () => {
     expect(() => scheduler.setIterationStep(1)).not.toThrow();
   });
 });
+
+describe("passage playback boundaries", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  test("seeking schedules the selected attack, not the first measure", () => {
+    const { scheduler, callback } = createScheduler();
+    scheduler.loadNotes([entry(1/4)], 0);
+    scheduler.loadNotes([entry(1/4)], 1/4);
+    scheduler.loadNotes([entry(1/4)], 1/2);
+    scheduler.setScoreEnd(3/4);
+    scheduler.setIterationStep(1);
+    scheduler.start();
+    expect(callback).toHaveBeenCalledTimes(1);
+    expect(callback.mock.calls[0][2]).toBe(1);
+    expect(callback.mock.calls[0][0]).toBeCloseTo(0.06, 5);
+    scheduler.reset();
+  });
+
+  test("loop boundary excludes the next measure and limits sustained notes", () => {
+    const callback = jest.fn(), onEnd = jest.fn();
+    const clock = { currentTime: 0 };
+    const scheduler = new PlaybackScheduler(4000, clock as IAudioContext, callback, onEnd);
+    scheduler.loadNotes([entry(1/2)], 0);
+    scheduler.loadNotes([entry(1/8)], 1/8);
+    scheduler.loadNotes([entry(1/4)], 1/4);
+    scheduler.setScoreEnd(1/2);
+    scheduler.setPlaybackLimit(2);
+    scheduler.setIterationStep(1);
+    scheduler.start();
+    expect(callback.mock.calls.map(c => c[2])).toEqual([1]);
+    expect(callback.mock.calls[0][3]).toBeCloseTo(0.5, 5);
+    clock.currentTime = 0.2;
+    jest.advanceTimersByTime(200);
+    expect(callback.mock.calls.map(c => c[2])).toEqual([1]);
+    jest.advanceTimersByTime(360);
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    scheduler.reset();
+  });
+
+  test("pausing cancels a queued end callback", () => {
+    const callback = jest.fn(), onEnd = jest.fn();
+    const scheduler = new PlaybackScheduler(4000, { currentTime: 0 } as IAudioContext, callback, onEnd);
+    scheduler.loadNotes([entry(1/16)], 0);
+    scheduler.setScoreEnd(1/16);
+    scheduler.setIterationStep(0);
+    scheduler.start();
+    scheduler.pause();
+    jest.advanceTimersByTime(1000);
+    expect(onEnd).not.toHaveBeenCalled();
+  });
+});
