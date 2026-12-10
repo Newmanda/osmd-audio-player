@@ -5,6 +5,7 @@ import dynamicsUrl from "./dynamics.musicxml?url";
 import tempoUrl from "./tempo.musicxml?url";
 import expressionUrl from "./expression.musicxml?url";
 import { ScoreTempo } from "../../src/internals/ScoreTempo";
+import type { PracticeMode } from "../../src/internals/PracticeBalance";
 import "./style.css";
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -19,6 +20,35 @@ const follow = byId<HTMLInputElement>("follow");
 follow.addEventListener("change", () => { osmd.FollowCursor = follow.checked; });
 let player: PlaybackEngine | undefined, loaded = false, busy = false, audioReady = false;
 let originalBpm = 100;
+const balance=byId<HTMLSelectElement>("practice-balance"), focusPart=byId<HTMLSelectElement>("focus-part"), emphasis=byId<HTMLInputElement>("vocal-emphasis"), compression=byId<HTMLInputElement>("vocal-compression");
+function chosenFocus():number {
+  if(!player)return -1;
+  return focusPart.value==="auto"?player.detectedVocalPart:Number(focusPart.value);
+}
+function applyBalance(){
+  byId("emphasis-value").textContent="+"+emphasis.value+"%";
+  if(player){
+    const selected=chosenFocus();
+    player.setPracticeBalance({mode:balance.value as PracticeMode,focusPart:selected,emphasis:Number(emphasis.value),compressVocalDynamics:compression.checked});
+    byId("balance-hint").textContent=selected<0&&balance.value!=="natural"?"Select the vocal part to enable practice balance.": "";
+  }
+  controls();
+}
+function fillFocusParts(){
+  const previous=focusPart.value;
+  focusPart.replaceChildren();
+  const auto=document.createElement("option");
+  auto.value="auto";
+  const detected=player!.detectedVocalPart;
+  auto.textContent=detected>=0?"Auto: "+(player!.scoreInstruments[detected].Name||"Part "+(detected+1)):"Auto: no unique vocal part";
+  focusPart.append(auto);
+  player!.scoreInstruments.forEach((part,i)=>{
+    const option=document.createElement("option"); option.value=String(i);option.textContent=part.Name||"Part "+(i+1);focusPart.append(option);
+  });
+  focusPart.value=Array.from(focusPart.options).some(o=>o.value===previous)?previous:"auto";
+}
+for(const control of [balance,focusPart,compression])control.addEventListener("change",applyBalance);
+emphasis.addEventListener("input",applyBalance);
 const fermatas=byId<HTMLInputElement>('score-fermatas'), fermataLength=byId<HTMLSelectElement>('fermata-length'), pedal=byId<HTMLInputElement>('score-pedal'), expressionSample=byId<HTMLButtonElement>('expression-sample');
 const fermataRit=byId<HTMLSelectElement>('fermata-rit');
 function applyHolds(){player?.setFermatas(fermatas.checked,Number(fermataLength.value),Number(fermataRit.value)); controls();}
@@ -70,6 +100,8 @@ function controls() {
   seek.disabled = busy || !audioReady;
   loopStart.disabled = loopEnd.disabled = loopToggle.disabled = busy || !audioReady || state === PlaybackState.PLAYING;
   mixer.querySelectorAll("input,select").forEach(e => (e as HTMLInputElement).disabled = busy || !audioReady);
+  balance.disabled=focusPart.disabled=busy||!audioReady;
+  emphasis.disabled=compression.disabled=balance.disabled||balance.value!=="emphasized"||chosenFocus()<0;
 }
 async function task(fn: () => Promise<void>) {
   if (busy) return;
@@ -79,7 +111,7 @@ async function task(fn: () => Promise<void>) {
 }
 async function load(data: Blob, name: string) {
   if (audioReady && player) await player.stop();
-  loaded = audioReady = false; mixer.replaceChildren(); controls();
+  loaded = audioReady = false; mixer.replaceChildren(); focusPart.value='auto'; controls();
   report("Loading " + name);
   // Pass local file data as a Blob so OSMD never interprets arbitrary file text as a URL.
   await osmd.load(data);
@@ -123,7 +155,7 @@ async function prepareAudio() {
   player.setBpm(Number(tempo.value));
   player.useScoreDynamics = dynamics.checked;
   player.setUseScoreTempo(scoreTempo.checked); applyHolds(); player.useSustainPedal=pedal.checked; showTempoPercent();
-  audioReady = true; buildMixer(); fillMeasures(); report("Ready to play. Dynamic expressions detected: " + player.dynamicEventCount + ". " + player.dynamicSummary.join("; ") + ". Tempo expressions: " + player.tempoEventCount + " (" + player.tempoSummary + "). Fermatas: " + player.fermataCount + "; pedal spans: " + player.pedalCount + ".");
+  audioReady = true; buildMixer(); fillMeasures(); fillFocusParts(); applyBalance(); report("Ready to play. Dynamic expressions detected: " + player.dynamicEventCount + ". " + player.dynamicSummary.join("; ") + ". Tempo expressions: " + player.tempoEventCount + " (" + player.tempoSummary + "). Fermatas: " + player.fermataCount + "; pedal spans: " + player.pedalCount + ".");
 }
 file.addEventListener("change", () => { const f = file.files?.[0]; if (f) void task(async () => load(f, f.name)); file.value = ""; });
 sample.addEventListener("click", () => void task(async () => { const response = await fetch(sampleUrl); if (!response.ok) throw new Error("Sample unavailable"); await load(await response.blob(), "voice and piano sample"); }));

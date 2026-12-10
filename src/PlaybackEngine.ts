@@ -1,5 +1,6 @@
 import PlaybackScheduler from "./PlaybackScheduler";
 import { ScoreDynamics } from "./internals/ScoreDynamics";
+import { PracticeBalance, detectVocalPart, practiceGain } from "./internals/PracticeBalance";
 import { ScoreTempo, UnfoldedTempo } from "./internals/ScoreTempo";
 import { ScoreFermatas, ScorePedals } from "./internals/ScoreExpression";
 import { ArticulationStyle } from "./players/NotePlaybackOptions";
@@ -85,6 +86,12 @@ export default class PlaybackEngine {
   }
   private scoreDynamics: ScoreDynamics;
   public useScoreDynamics = true;
+  private partIndices = new Map<Instrument,number>();
+  public detectedVocalPart = -1;
+  public practiceBalance: PracticeBalance = {mode:'natural',focusPart:-1,emphasis:50,compressVocalDynamics:true};
+  public setPracticeBalance(settings:PracticeBalance) {
+    this.practiceBalance={...settings,focusPart:Number.isInteger(settings.focusPart)&&settings.focusPart>=0&&settings.focusPart<this.scoreInstruments.length?settings.focusPart:-1};
+  }
   public get dynamicEventCount(): number { return this.scoreDynamics?.eventCount ?? 0; }
   /** Diagnostic gain ranges over the actual cursor timeline, before mixer settings. */
   public get dynamicSummary(): string[] {
@@ -153,6 +160,9 @@ export default class PlaybackEngine {
     this.ready = false;
     this.sheet = osmd.Sheet;
     this.scoreInstruments = this.sheet.Instruments;
+    this.partIndices = new Map(this.scoreInstruments.map((part,index)=>[part,index]));
+    this.detectedVocalPart = detectVocalPart(this.scoreInstruments);
+    this.practiceBalance={...this.practiceBalance,focusPart:this.detectedVocalPart};
     this.cursor = osmd.cursor;
     this.scoreTempo = new ScoreTempo(this.sheet, this.defaultBpm);
     this.setBpm(this.initialBpm);
@@ -362,7 +372,7 @@ export default class PlaybackEngine {
       const noteDuration = Math.min(effectiveLength * this.wholeNoteLength, remainingSeconds * 1000);
       if (!(noteDuration > 0)) continue;
       const scoreGain = this.useScoreDynamics ? this.scoreDynamics.gain(note.ParentStaff?.idInMusicSheet, this.sourceTimes[step]) : 1;
-      const noteVolume = getNoteVolume(note) * scoreGain * this.playbackSettings.masterVolume;
+      const noteVolume = practiceGain(this.partIndices.get(part) ?? -1, scoreGain, getNoteVolume(note), this.practiceBalance) * this.playbackSettings.masterVolume;
       if (!(noteVolume > 0)) continue;
       const midiPlaybackInstrument = (note as any).ParentVoiceEntry.ParentVoice.midiInstrumentId;
       const fixedKey = note.ParentVoiceEntry.ParentVoice.Parent.SubInstruments[0]?.fixedKey || 0;
