@@ -23,7 +23,7 @@ describe("curated practice sounds",()=>{
    expect(grandTrimGain(100)).toBeCloseTo(grandTrimGain(12));
  });
  test("concert grand calibration preserves established standard sound levels",()=>{
-   expect(instrumentCalibrationGain(CONCERT_GRAND)).toBeCloseTo(.3981,4);
+   expect(instrumentCalibrationGain(CONCERT_GRAND)).toBeCloseTo(.1259,4);
    expect(instrumentCalibrationGain(0)).toBe(1);
    expect(instrumentCalibrationGain(68)).toBe(1);
    expect(instrumentCalibrationGain(60)).toBeCloseTo(instrumentCalibrationGain(68));

@@ -6,7 +6,7 @@ import tempoUrl from "./tempo.musicxml?url";
 import expressionUrl from "./expression.musicxml?url";
 import { ScoreTempo } from "../../src/internals/ScoreTempo";
 import type { PracticeMode } from "../../src/internals/PracticeBalance";
-import { CONCERT_GRAND, partSoundChoices, initialPartSound, soundLabel } from "../../src/internals/PracticeSounds";
+import { CONCERT_GRAND, partSoundChoices, initialPartSound, soundLabel, instrumentCalibrationDb } from "../../src/internals/PracticeSounds";
 import "./style.css";
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -27,7 +27,8 @@ const grandTrim=byId<HTMLInputElement>("grand-trim");
 try{const saved=localStorage.getItem("asc-concert-grand-trim-db");if(saved!==null&&Number.isFinite(Number(saved)))grandTrim.value=String(Math.max(-18,Math.min(12,Number(saved))));}catch{}
 function applyGrandTrim(){
   const db=Number(grandTrim.value);
-  byId("grand-trim-value").textContent=(db>0?"+":"")+db+" dB";
+  const total=instrumentCalibrationDb(CONCERT_GRAND)+db;
+  byId("grand-trim-value").textContent=(db>0?"+":"")+db+" dB ("+(total>0?"+":"")+total+" dB total)";
   player?.setConcertGrandTrim(db);
 }
 grandTrim.addEventListener("input",()=>{applyGrandTrim();try{localStorage.setItem("asc-concert-grand-trim-db",grandTrim.value);}catch{}});

@@ -30,5 +30,5 @@ export function grandTrimGain(db:number):number { return Math.pow(10,Math.max(-1
  * Fixed trims act after written dynamics and practice balance; do not affect pitch
  * or the concert grand's velocity-layer selection.
  */
-export const instrumentCalibrationDb=(id:number):number=>id===CONCERT_GRAND?-8:0;
+export const instrumentCalibrationDb=(id:number):number=>id===CONCERT_GRAND?-18:0;
 export const instrumentCalibrationGain=(id:number):number=>Math.pow(10,instrumentCalibrationDb(id)/20);
