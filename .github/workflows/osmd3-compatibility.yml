@@ -1,0 +1,28 @@
+name: OSMD 3 compatibility
+on:
+  push:
+    branches: [osmd-3-compatibility]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm install --ignore-scripts
+      - name: Verify versions
+        run: npm ls opensheetmusicdisplay typescript
+      - name: Compile
+        run: npm run build
+      - name: Unit tests
+        if: ${{ !cancelled() }}
+        run: npm test -- --runInBand
+      - name: Runtime dependency audit (informational)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: npm audit --omit=dev
