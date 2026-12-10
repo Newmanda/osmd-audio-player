@@ -26,3 +26,27 @@ jobs:
         if: ${{ !cancelled() }}
         continue-on-error: true
         run: npm audit --omit=dev
+      - name: Build browser laboratory
+        run: npm run demo:build
+      - name: Upload browser laboratory
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-laboratory
+          path: demos/compatibility/dist
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: demos/compatibility/dist
+  deploy:
+    needs: compatibility
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

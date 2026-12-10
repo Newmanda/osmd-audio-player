@@ -93,9 +93,8 @@ export default class PlaybackEngine {
     this.sheet = osmd.Sheet;
     this.scoreInstruments = this.sheet.Instruments;
     this.cursor = osmd.cursor;
-    if (this.sheet.HasBPMInfo) {
-      this.setBpm(this.sheet.DefaultStartTempoInBpm);
-    }
+    this.setBpm(this.sheet.HasBPMInfo ? this.sheet.DefaultStartTempoInBpm : this.defaultBpm);
+    this.currentIterationStep = 0;
 
     await this.loadInstruments();
     this.initInstruments();
@@ -220,7 +219,7 @@ export default class PlaybackEngine {
       const noteArticulation = getNoteArticulationStyle(note);
 
       const midiPlaybackInstrument = (note as any).ParentVoiceEntry.ParentVoice.midiInstrumentId;
-      const fixedKey = note.ParentVoiceEntry.ParentVoice.Parent.SubInstruments[0].fixedKey || 0;
+      const fixedKey = note.ParentVoiceEntry.ParentVoice.Parent.SubInstruments[0]?.fixedKey || 0;
 
       if (!scheduledNotes.has(midiPlaybackInstrument)) {
         scheduledNotes.set(midiPlaybackInstrument, []);

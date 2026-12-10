@@ -17,7 +17,9 @@
     "build-demo:basic": "npm run build --prefix demos/basic",
     "build-demos": "run-p build-demo:*",
     "build-all": "run-s build build-umd build-demos",
-    "netlify-build": "run-s build install-demos build-demos"
+    "netlify-build": "run-s build install-demos build-demos",
+    "demo:dev": "vite demos/compatibility --host 0.0.0.0",
+    "demo:build": "vite build demos/compatibility --base ./"
   },
   "author": "Jimmy Utterström",
   "license": "MIT",
@@ -52,6 +54,7 @@
     "rollup-plugin-terser": "^7.0.2",
     "ts-mockito": "^2.5.0",
     "tslib": "^2.0.1",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "vite": "7.2.2"
   }
 }

@@ -80,7 +80,8 @@ export default class PlaybackScheduler {
     this.currentTick = 0;
     this.currentTickTimestamp = 0;
     this.stepQueueIndex = 0;
-    clearInterval(this.scheduleInterval);
+    if (this.schedulerIntervalHandle !== null) window.clearInterval(this.schedulerIntervalHandle);
+    this.scheduledTicks.clear();
     this.schedulerIntervalHandle = null;
   }
 
