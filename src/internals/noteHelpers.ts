@@ -12,8 +12,8 @@ export function getNoteArticulationStyle(note: Note): ArticulationStyle {
 export function getNoteDuration(note: Note, wholeNoteLength) {
   let duration = note.Length.RealValue * wholeNoteLength;
   if (note.NoteTie) {
-    if (Object.is(note.NoteTie.StartNote, note) && note.NoteTie.Notes[1]) {
-      duration += note.NoteTie.Notes[1].Length.RealValue * wholeNoteLength;
+    if (Object.is(note.NoteTie.StartNote, note)) {
+      duration = note.NoteTie.Notes.reduce((sum, tied) => sum + tied.Length.RealValue, 0) * wholeNoteLength;
     } else {
       duration = 0;
     }

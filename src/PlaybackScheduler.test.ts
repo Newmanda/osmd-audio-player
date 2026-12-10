@@ -98,3 +98,23 @@ describe("passage playback boundaries", () => {
     expect(onEnd).not.toHaveBeenCalled();
   });
 });
+
+describe("expressive timeline",()=>{
+  beforeEach(()=>jest.useFakeTimers());
+  afterEach(()=>jest.useRealTimers());
+  test("tempo mapping changes the scheduled attack and duration boundary while seeking",()=>{
+    const {scheduler,callback}=createScheduler();
+    scheduler.loadNotes([entry(1/4)],0);
+    scheduler.loadNotes([entry(1/4)],1/4);
+    scheduler.loadNotes([entry(1/4)],1/2);
+    scheduler.setScoreEnd(3/4);
+    scheduler.setPlaybackLimit(2);
+    scheduler.setTimeMap(t=>2*t);
+    scheduler.setIterationStep(1);
+    scheduler.start();
+    expect(callback.mock.calls[0][2]).toBe(1);
+    expect(callback.mock.calls[0][0]).toBeCloseTo(.06,5);
+    expect(callback.mock.calls[0][3]).toBeCloseTo(2,5);
+    scheduler.reset();
+  });
+});

@@ -1,5 +1,6 @@
 import PlaybackScheduler from "./PlaybackScheduler";
 import { ScoreDynamics } from "./internals/ScoreDynamics";
+import { ScoreTempo, UnfoldedTempo } from "./internals/ScoreTempo";
 import { Cursor, OpenSheetMusicDisplay, MusicSheet, Note, Instrument, Voice } from "opensheetmusicdisplay";
 import { SoundfontPlayer } from "./players/SoundfontPlayer";
 import { InstrumentPlayer, PlaybackInstrument } from "./players/InstrumentPlayer";
@@ -41,6 +42,21 @@ export default class PlaybackEngine {
   private cursorStep = 0;
   private measureSteps: number[] = [];
   private sourceTimes: number[] = [];
+  private enrolledTimes: number[] = [];
+  private scoreTempo: ScoreTempo;
+  private unfoldedTempo: UnfoldedTempo;
+  private useScoreTempo = true;
+  public get initialBpm():number { return this.scoreTempo?.initialBpm ?? this.defaultBpm; }
+  public get tempoEventCount():number { return this.scoreTempo?.eventCount ?? 0; }
+  public get tempoSummary():string {
+    const values=this.sourceTimes.map(t=>this.scoreTempo.bpmAt(t));
+    return values.length ? Math.round(Math.min(...values))+'–'+Math.round(Math.max(...values))+' written BPM' : 'no events';
+  }
+  public setUseScoreTempo(enabled:boolean) {
+    if(this.state===PlaybackState.PLAYING) return;
+    this.useScoreTempo=enabled;
+    if(this.scheduler && this.unfoldedTempo) this.scheduler.setTimeMap(enabled ? t=>this.unfoldedTempo.at(t) : undefined);
+  }
   private scoreDynamics: ScoreDynamics;
   public useScoreDynamics = true;
   public get dynamicEventCount(): number { return this.scoreDynamics?.eventCount ?? 0; }
@@ -112,10 +128,12 @@ export default class PlaybackEngine {
     this.sheet = osmd.Sheet;
     this.scoreInstruments = this.sheet.Instruments;
     this.cursor = osmd.cursor;
-    this.setBpm(this.sheet.HasBPMInfo ? this.sheet.DefaultStartTempoInBpm : this.defaultBpm);
+    this.scoreTempo = new ScoreTempo(this.sheet, this.defaultBpm);
+    this.setBpm(this.initialBpm);
     this.currentIterationStep = this.cursorStep = 0;
     this.measureSteps = [];
     this.sourceTimes = [];
+    this.enrolledTimes = [];
     this.scoreDynamics = new ScoreDynamics(this.sheet);
     this.loop = undefined;
 
@@ -281,6 +299,7 @@ export default class PlaybackEngine {
       const timestamp = iterator.CurrentEnrolledTimestamp.RealValue;
       this.measureSteps.push(iterator.CurrentMeasureIndex);
       this.sourceTimes.push(iterator.CurrentSourceTimestamp.RealValue);
+      this.enrolledTimes.push(timestamp);
       this.scheduler.loadNotes(iterator.CurrentVoiceEntries || [], timestamp);
       scoreEnd = timestamp - iterator.CurrentRelativeInMeasureTimestamp.RealValue + iterator.CurrentMeasure.Duration.RealValue;
       this.cursor.next();
@@ -288,6 +307,8 @@ export default class PlaybackEngine {
     }
     this.iterationSteps = steps;
     if (steps) this.scheduler.setScoreEnd(scoreEnd);
+    this.unfoldedTempo = new UnfoldedTempo(this.scoreTempo,this.enrolledTimes,this.sourceTimes,scoreEnd);
+    this.setUseScoreTempo(this.useScoreTempo);
     this.cursor.reset();
   }
 
@@ -299,8 +320,11 @@ export default class PlaybackEngine {
       if (note.isRest()) {
         continue;
       }
-      const noteDuration = Math.min(getNoteDuration(note, this.wholeNoteLength), remainingSeconds * 1000);
-      if (noteDuration === 0) continue;
+      const length = getNoteDuration(note,1);
+      const at = this.enrolledTimes[step];
+      const effectiveLength = this.useScoreTempo ? this.unfoldedTempo.at(at+length)-this.unfoldedTempo.at(at) : length;
+      const noteDuration = Math.min(effectiveLength * this.wholeNoteLength, remainingSeconds * 1000);
+      if (!(noteDuration > 0)) continue;
       const scoreGain = this.useScoreDynamics ? this.scoreDynamics.gain(note.ParentStaff?.idInMusicSheet, this.sourceTimes[step]) : 1;
       const noteVolume = getNoteVolume(note) * scoreGain * this.playbackSettings.masterVolume;
       if (!(noteVolume > 0)) continue;

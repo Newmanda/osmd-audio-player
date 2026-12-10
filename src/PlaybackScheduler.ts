@@ -17,6 +17,13 @@ export default class PlaybackScheduler {
   private endTimer: number | null = null;
 
   private currentTick = 0;
+  private mapTime: (time:number)=>number = t=>t;
+  private seekPending = false;
+
+  setTimeMap(map?: (time:number)=>number) { this.mapTime = map || (t=>t); }
+  private virtualTick(tick:number):number {
+    return this.lastTickOffset + this.mapTime((tick-this.lastTickOffset)/this.tickDenominator)*this.tickDenominator;
+  }
   private currentTickTimestamp = 0;
 
   private audioContext: IAudioContext;
@@ -58,6 +65,11 @@ export default class PlaybackScheduler {
   start() {
     this.playing = true;
     this.stepQueue.sort();
+    if (this.seekPending) {
+      const step = this.stepQueue.steps[this.stepQueueIndex]?.tick ?? this.endTick ?? this.stepQueue.steps[this.stepQueueIndex-1]?.tick ?? 0;
+      this.currentTick = this.virtualTick(step) - 60 / this.tickDuration;
+      this.seekPending = false;
+    }
     this.audioContextStartTime = this.audioContext.currentTime;
     this.currentTickTimestamp = this.audioContextTime;
     if (!this.schedulerIntervalHandle) {
@@ -69,7 +81,7 @@ export default class PlaybackScheduler {
   setIterationStep(step: number) {
     step = Math.max(0, Math.min(this.stepQueue.steps.length, step));
     this.stepQueueIndex = step;
-    this.currentTick = (this.stepQueue.steps[step]?.tick ?? this.stepQueue.steps[step - 1]?.tick ?? 0) - 60 / this.tickDuration;
+    this.seekPending = true;
   }
 
   pause() {
@@ -99,6 +111,7 @@ export default class PlaybackScheduler {
     this.currentTick = 0;
     this.currentTickTimestamp = 0;
     this.stepQueueIndex = 0;
+    this.seekPending = false;
     if (this.schedulerIntervalHandle !== null) window.clearInterval(this.schedulerIntervalHandle);
     this.scheduledTicks.clear();
     this.schedulerIntervalHandle = null;
@@ -136,19 +149,19 @@ export default class PlaybackScheduler {
     while (this.stepQueueIndex < endIndex && this.nextTickAvailableAndWithinSchedulePeriod(nextTick)) {
       let step = this.stepQueue.steps[this.stepQueueIndex];
 
-      let timeToTick = (step.tick - this.currentTick) * this.tickDuration;
+      let timeToTick = (this.virtualTick(step.tick) - this.currentTick) * this.tickDuration;
       if (timeToTick < 0) timeToTick = 0;
 
       this.scheduledTicks.add(step.tick);
       this.noteSchedulingCallback(timeToTick / 1000, step.notes, this.stepQueueIndex,
-        endTick === undefined ? Infinity : Math.max(0, (endTick - step.tick) * this.tickDuration / 1000));
+        endTick === undefined ? Infinity : Math.max(0, (this.virtualTick(endTick) - this.virtualTick(step.tick)) * this.tickDuration / 1000));
 
       this.stepQueueIndex++;
       nextTick = this.stepQueue.steps[this.stepQueueIndex]?.tick;
     }
 
     if (this.onEnd && this.stepQueueIndex >= endIndex && endTick !== undefined && this.endTimer === null) {
-      const remaining = (endTick - this.currentTick) * this.tickDuration;
+      const remaining = (this.virtualTick(endTick) - this.currentTick) * this.tickDuration;
       if (remaining <= this.schedulePeriod) {
         this.endTimer = window.setTimeout(() => {
           if (!this.playing) return;
@@ -167,8 +180,8 @@ export default class PlaybackScheduler {
 
   private nextTickAvailableAndWithinSchedulePeriod(nextTick: any) {
     return (
-      nextTick &&
-      this.currentTickTimestamp + (nextTick - this.currentTick) * this.tickDuration <=
+      nextTick !== undefined &&
+      this.currentTickTimestamp + (this.virtualTick(nextTick) - this.currentTick) * this.tickDuration <=
         this.currentTickTimestamp + this.schedulePeriod
     );
   }

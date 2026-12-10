@@ -2,6 +2,8 @@ import { OpenSheetMusicDisplay, TransposeCalculator } from "opensheetmusicdispla
 import PlaybackEngine, { PlaybackEvent, PlaybackState } from "../../src/PlaybackEngine";
 import sampleUrl from "./sample.musicxml?url";
 import dynamicsUrl from "./dynamics.musicxml?url";
+import tempoUrl from "./tempo.musicxml?url";
+import { ScoreTempo } from "../../src/internals/ScoreTempo";
 import "./style.css";
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -14,6 +16,9 @@ const follow = byId<HTMLInputElement>("follow");
 follow.addEventListener("change", () => { osmd.FollowCursor = follow.checked; });
 let player: PlaybackEngine | undefined, loaded = false, busy = false, audioReady = false;
 let originalBpm = 100;
+const scoreTempo = byId<HTMLInputElement>('score-tempo'), tempoSample = byId<HTMLButtonElement>('tempo-sample');
+function showTempoPercent() { byId('tempo-percent').textContent = '('+Math.round(Number(tempo.value)/originalBpm*100)+'%)'; }
+scoreTempo.addEventListener('change',()=>player?.setUseScoreTempo(scoreTempo.checked));
 const dynamics = byId<HTMLInputElement>("score-dynamics"), dynamicsSample = byId<HTMLButtonElement>("dynamics-sample");
 dynamics.addEventListener("change", () => { if (player) player.useScoreDynamics = dynamics.checked; });
 const seek = byId<HTMLSelectElement>("seek"), loopStart = byId<HTMLSelectElement>("loop-start"), loopEnd = byId<HTMLSelectElement>("loop-end"), loopToggle = byId<HTMLButtonElement>("loop-toggle");
@@ -40,12 +45,13 @@ function report(message: string) {
 }
 function controls() {
   const state = player?.state;
-  file.disabled = sample.disabled = dynamicsSample.disabled = busy;
+  file.disabled = sample.disabled = dynamicsSample.disabled = tempoSample.disabled = busy;
   prepare.disabled = busy || !loaded || audioReady;
   play.disabled = busy || !audioReady || state === PlaybackState.PLAYING;
   pause.disabled = busy || !audioReady || state !== PlaybackState.PLAYING;
   stop.disabled = busy || !audioReady;
   tempo.disabled = busy || !audioReady || state === PlaybackState.PLAYING;
+  scoreTempo.disabled = busy || !audioReady || state === PlaybackState.PLAYING;
   transpose.disabled = busy || !loaded || state === PlaybackState.PLAYING;
   seek.disabled = busy || !audioReady;
   loopStart.disabled = loopEnd.disabled = loopToggle.disabled = busy || !audioReady || state === PlaybackState.PLAYING;
@@ -65,8 +71,8 @@ async function load(data: Blob, name: string) {
   await osmd.load(data);
   osmd.Sheet.Transpose = 0; transpose.value = "0"; osmd.render(); osmd.cursor.hide();
   loaded = true;
-  originalBpm = osmd.Sheet.HasBPMInfo ? osmd.Sheet.DefaultStartTempoInBpm : 100;
-  tempo.value = String(originalBpm);
+  originalBpm = new ScoreTempo(osmd.Sheet).initialBpm;
+  tempo.value = String(originalBpm); showTempoPercent();
   report("Score rendered. Select Prepare audio to load instrument samples.");
 }
 function buildMixer() {
@@ -100,11 +106,13 @@ async function prepareAudio() {
   await player.loadScore(osmd);
   player.setBpm(Number(tempo.value));
   player.useScoreDynamics = dynamics.checked;
-  audioReady = true; buildMixer(); fillMeasures(); report("Ready to play. Dynamic expressions detected: " + player.dynamicEventCount + ". " + player.dynamicSummary.join("; "));
+  player.setUseScoreTempo(scoreTempo.checked); showTempoPercent();
+  audioReady = true; buildMixer(); fillMeasures(); report("Ready to play. Dynamic expressions detected: " + player.dynamicEventCount + ". " + player.dynamicSummary.join("; ") + ". Tempo expressions: " + player.tempoEventCount + " (" + player.tempoSummary + ").");
 }
 file.addEventListener("change", () => { const f = file.files?.[0]; if (f) void task(async () => load(f, f.name)); file.value = ""; });
 sample.addEventListener("click", () => void task(async () => { const response = await fetch(sampleUrl); if (!response.ok) throw new Error("Sample unavailable"); await load(await response.blob(), "voice and piano sample"); }));
 dynamicsSample.addEventListener("click", () => void task(async () => { const response = await fetch(dynamicsUrl); if (!response.ok) throw new Error("Dynamics sample unavailable"); await load(await response.blob(), "dynamics test"); }));
+tempoSample.addEventListener("click", () => void task(async () => { const response = await fetch(tempoUrl); if (!response.ok) throw new Error("Tempo sample unavailable"); await load(await response.blob(), "tempo test"); }));
 prepare.addEventListener("click", () => void task(prepareAudio));
 play.addEventListener("click", () => void task(async () => { await player!.play(); }));
 pause.addEventListener("click", () => void task(async () => { player!.pause(); }));
@@ -175,7 +183,7 @@ document.addEventListener("keydown", event => {
     stop.click();
   }
 });
-tempo.addEventListener("change", () => { const value = Math.max(20, Math.min(240, Number(tempo.value) || originalBpm)); tempo.value = String(value); player?.setBpm(value); });
+tempo.addEventListener("change", () => { const value = Math.max(20, Math.min(240, Number(tempo.value) || originalBpm)); tempo.value = String(value); player?.setBpm(value); showTempoPercent(); });
 transpose.addEventListener("change", () => void task(async () => {
   const amount = Math.max(-12, Math.min(12, Math.round(Number(transpose.value) || 0))); transpose.value = String(amount);
   const wasReady = audioReady;
