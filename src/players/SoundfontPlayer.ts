@@ -4,6 +4,7 @@ import { midiInstruments } from "../midi/midiInstruments";
 import { IAudioContext } from "standardized-audio-context";
 import supportedSoundfontInstruments from "./musyngkiteInstruments";
 import * as Soundfont from "soundfont-player";
+import { SplendidGrandPiano, CacheStorage } from "smplr";
 import type { SplendidGrandPiano as GrandPiano } from "smplr";
 import { CONCERT_GRAND, pianoVelocity } from "../internals/PracticeSounds";
 
@@ -51,7 +52,6 @@ export class SoundfontPlayer implements InstrumentPlayer {
   private async loadGrand():Promise<void>{
     if(this.grand)return;
     if(!this.grandLoading)this.grandLoading=(async()=>{
-      const {SplendidGrandPiano,CacheStorage}=await import("smplr");
       // Both backends share the same clock and destination.
       const piano=SplendidGrandPiano(this.audioContext as unknown as AudioContext,{
         storage:CacheStorage("asc-splendid-grand-v1"), decayTime:.25,volume:100,maxVoices:96
