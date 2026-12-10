@@ -2,10 +2,16 @@
   "compilerOptions": {
     "allowSyntheticDefaultImports": true,
     "rootDir": "src",
-    "lib": ["ES2019", "DOM"],
+    "lib": [
+      "ES2019",
+      "DOM"
+    ],
     "target": "ES6",
     "moduleResolution": "Node",
-    "declaration": true
+    "declaration": true,
+    "skipLibCheck": true
   },
-  "include": ["src/**/*"]
+  "include": [
+    "src/**/*"
+  ]
 }
