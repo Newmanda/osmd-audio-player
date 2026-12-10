@@ -22,10 +22,10 @@ describe("curated practice sounds",()=>{
    expect(grandTrimGain(6)).toBeCloseTo(1.9953,4);
    expect(grandTrimGain(100)).toBeCloseTo(grandTrimGain(12));
  });
- test("instrument calibration favors vocal audibility without changing dynamics",()=>{
+ test("concert grand calibration preserves established standard sound levels",()=>{
    expect(instrumentCalibrationGain(CONCERT_GRAND)).toBeCloseTo(.3981,4);
-   expect(instrumentCalibrationGain(0)).toBeCloseTo(.7079,4);
-   expect(instrumentCalibrationGain(68)).toBeCloseTo(1.2589,4);
+   expect(instrumentCalibrationGain(0)).toBe(1);
+   expect(instrumentCalibrationGain(68)).toBe(1);
    expect(instrumentCalibrationGain(60)).toBeCloseTo(instrumentCalibrationGain(68));
    expect(instrumentCalibrationGain(40)).toBe(1);
  });

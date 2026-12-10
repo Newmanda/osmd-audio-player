@@ -94,8 +94,7 @@ export class SoundfontPlayer implements InstrumentPlayer {
       return;
     }
     this.verifyPlayerLoaded(midiId);
-    const calibration=instrumentCalibrationGain(midiId);
-    this.players.get(midiId).schedule(time, notes.map(note=>({...note,gain:note.gain*calibration})));
+    this.players.get(midiId).schedule(time, notes);
   }
 
   private applyDynamics(notes: NotePlaybackInstruction[]): void {
