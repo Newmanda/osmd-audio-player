@@ -1,5 +1,5 @@
 import StepQueue from "./internals/StepQueue";
-import { VoiceEntry } from "opensheetmusicdisplay/build/dist/src";
+import { Note, VoiceEntry } from "opensheetmusicdisplay";
 import { IAudioContext } from "standardized-audio-context";
 
 type NoteSchedulingCallback = (delay: number, notes: any) => void;
@@ -47,7 +47,7 @@ export default class PlaybackScheduler {
   }
 
   private get calculatedTick() {
-    return this.currentTick + Math.round((this.audioContextTime - this.currentTickTimestamp) / this.tickDuration);
+    return this.currentTick + (this.audioContextTime - this.currentTickTimestamp) / this.tickDuration;
   }
 
   start() {
@@ -61,9 +61,9 @@ export default class PlaybackScheduler {
   }
 
   setIterationStep(step: number) {
-    step = Math.min(this.stepQueue.steps.length - 1, step);
+    step = Math.max(0, Math.min(this.stepQueue.steps.length, step));
     this.stepQueueIndex = step;
-    this.currentTick = this.stepQueue.steps[this.stepQueueIndex].tick;
+    this.currentTick = this.stepQueue.steps[step]?.tick ?? this.stepQueue.steps[step - 1]?.tick ?? 0;
   }
 
   pause() {
@@ -85,20 +85,25 @@ export default class PlaybackScheduler {
     this.schedulerIntervalHandle = null;
   }
 
-  loadNotes(currentVoiceEntries: VoiceEntry[]) {
-    let thisTick = this.lastTickOffset;
-    if (this.stepQueue.steps.length > 0) {
-      thisTick = this.stepQueue.getFirstEmptyTick();
+  // One step per cursor position. Note releases are not note onsets:
+  // overlapping voices, ties and tuplets make the old first-empty-tick heuristic invalid.
+  // OSMD's enrolled timestamp includes repeat traversal and is in whole-note units.
+  loadNotes(currentVoiceEntries: VoiceEntry[], enrolledTimestamp: number) {
+    if (!Number.isFinite(enrolledTimestamp)) {
+      throw new Error("Invalid score playback timestamp");
     }
-
-    for (let entry of currentVoiceEntries) {
-      if (!entry.IsGrace) {
-        for (let note of entry.Notes) {
-          this.stepQueue.addNote(thisTick, note);
-          this.stepQueue.createStep(thisTick + note.Length.RealValue * this.tickDenominator);
-        }
-      }
+    const tick = this.lastTickOffset + enrolledTimestamp * this.tickDenominator;
+    const previous = this.stepQueue.steps[this.stepQueue.steps.length - 1];
+    if (previous && tick < previous.tick - 1e-7) {
+      throw new Error("Score playback timestamps are not chronological");
     }
+    const notes: Note[] = [];
+    for (const entry of currentVoiceEntries) {
+      if (!entry.IsGrace) notes.push(...entry.Notes);
+    }
+    // Preserve separate cursor positions at the same timestamp, including
+    // positions containing only grace notes or no audible notes.
+    this.stepQueue.steps.push({ tick, notes });
   }
 
   private scheduleIterationStep() {

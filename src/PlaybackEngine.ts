@@ -195,9 +195,8 @@ export default class PlaybackEngine {
     this.cursor.reset();
     let steps = 0;
     while (!this.cursor.Iterator.EndReached) {
-      if (this.cursor.Iterator.CurrentVoiceEntries) {
-        this.scheduler.loadNotes(this.cursor.Iterator.CurrentVoiceEntries);
-      }
+      const iterator = this.cursor.Iterator;
+      this.scheduler.loadNotes(iterator.CurrentVoiceEntries || [], iterator.CurrentEnrolledTimestamp.RealValue);
       this.cursor.next();
       ++steps;
     }
