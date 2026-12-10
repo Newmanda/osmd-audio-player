@@ -13,6 +13,24 @@ const follow = byId<HTMLInputElement>("follow");
 follow.addEventListener("change", () => { osmd.FollowCursor = follow.checked; });
 let player: PlaybackEngine | undefined, loaded = false, busy = false, audioReady = false;
 let originalBpm = 100;
+const seek = byId<HTMLSelectElement>("seek"), loopStart = byId<HTMLSelectElement>("loop-start"), loopEnd = byId<HTMLSelectElement>("loop-end"), loopToggle = byId<HTMLButtonElement>("loop-toggle");
+function updateLoopButton() {
+  const active = !!player?.loopEnabled;
+  loopToggle.textContent = active ? "Disable loop" : "Enable loop";
+  loopToggle.setAttribute("aria-pressed", String(active));
+}
+function fillMeasures() {
+  for (const select of [seek, loopStart, loopEnd]) {
+    select.replaceChildren();
+    osmd.Sheet.SourceMeasures.forEach((m, index) => {
+      const option = document.createElement("option");
+      option.value = String(index); option.textContent = String(m.getPrintedMeasureNumber());
+      select.append(option);
+    });
+  }
+  loopEnd.selectedIndex = Math.max(0, loopEnd.options.length - 1);
+  updateLoopButton();
+}
 function report(message: string) {
   byId("status").textContent = message;
   byId("log").textContent += new Date().toLocaleTimeString() + " " + message + "\n";
@@ -26,6 +44,8 @@ function controls() {
   stop.disabled = busy || !audioReady;
   tempo.disabled = busy || !audioReady || state === PlaybackState.PLAYING;
   transpose.disabled = busy || !loaded || state === PlaybackState.PLAYING;
+  seek.disabled = busy || !audioReady;
+  loopStart.disabled = loopEnd.disabled = loopToggle.disabled = busy || !audioReady || state === PlaybackState.PLAYING;
   mixer.querySelectorAll("input,select").forEach(e => (e as HTMLInputElement).disabled = busy || !audioReady);
 }
 async function task(fn: () => Promise<void>) {
@@ -76,14 +96,47 @@ async function prepareAudio() {
   report("Loading instrument samples…");
   await player.loadScore(osmd);
   player.setBpm(Number(tempo.value));
-  audioReady = true; buildMixer(); report("Ready to play.");
+  audioReady = true; buildMixer(); fillMeasures(); report("Ready to play. Click a measure to cue it.");
 }
 file.addEventListener("change", () => { const f = file.files?.[0]; if (f) void task(async () => load(f, f.name)); file.value = ""; });
 sample.addEventListener("click", () => void task(async () => { const response = await fetch(sampleUrl); if (!response.ok) throw new Error("Sample unavailable"); await load(await response.blob(), "voice and piano sample"); }));
 prepare.addEventListener("click", () => void task(prepareAudio));
 play.addEventListener("click", () => void task(async () => { await player!.play(); }));
 pause.addEventListener("click", () => void task(async () => { player!.pause(); }));
-stop.addEventListener("click", () => void task(async () => { await player!.stop(); }));
+stop.addEventListener("click", () => void task(async () => { await player!.stop(); seek.selectedIndex = 0; }));
+function cueMeasure(index: number) {
+  if (!audioReady || busy || !player) return;
+  void task(async () => {
+    if (!player!.seekMeasure(index)) { report("That measure has no playback position."); return; }
+    seek.value = String(index); updateLoopButton();
+    report("Cued measure " + seek.selectedOptions[0]?.textContent + ". Press Space or Play.");
+  });
+}
+seek.addEventListener("change", () => { cueMeasure(Number(seek.value)); seek.blur(); });
+loopToggle.addEventListener("click", () => void task(async () => {
+  if (player!.loopEnabled) { player!.clearLoop(); report("Loop disabled."); }
+  else if (player!.setLoop(Number(loopStart.value), Number(loopEnd.value))) {
+    seek.value = loopStart.value; report("Loop enabled: measures " + loopStart.selectedOptions[0]?.textContent + "–" + loopEnd.selectedOptions[0]?.textContent + ". Press Space or Play.");
+  } else report("Choose a valid range of measures.");
+  updateLoopButton();
+}));
+for (const field of [loopStart, loopEnd]) field.addEventListener("change", () => { if (player?.loopEnabled) { player.clearLoop(); updateLoopButton(); report("Loop range changed. Enable loop again."); } });
+byId("score").addEventListener("click", event => {
+  if (!audioReady || busy || !player) return;
+  const target = event.target instanceof Element ? event.target : null;
+  const group = target?.closest('[id^="osmd-m"]');
+  const match = group?.id.match(/^osmd-m(\\d+)-\\d+$/);
+  if (match) { cueMeasure(Number(match[1])); return; }
+  // Empty areas between notes can be hit-tested against each rendered measure group.
+  const measures = osmd.GraphicSheet.MeasureList;
+  for (let i = 0; i < measures.length; i++) {
+    const rects = measures[i].map(m => m?.getSVGGElement()?.getBoundingClientRect()).filter(r => r && r.width > 0 && r.height > 0);
+    if (!rects.length) continue;
+    const left = Math.min(...rects.map(r => r.left)), right = Math.max(...rects.map(r => r.right));
+    const top = Math.min(...rects.map(r => r.top)), bottom = Math.max(...rects.map(r => r.bottom));
+    if (event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom) { cueMeasure(i); return; }
+  }
+});
 // Transport shortcuts work even when the score is far below the toolbar.
 document.addEventListener("keydown", event => {
   if (event.defaultPrevented || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;

@@ -2,7 +2,8 @@ import StepQueue from "./internals/StepQueue";
 import { Note, VoiceEntry } from "opensheetmusicdisplay";
 import { IAudioContext } from "standardized-audio-context";
 
-type NoteSchedulingCallback = (delay: number, notes: any) => void;
+type NoteSchedulingCallback = (delay: number, notes: Note[], step: number, remainingSeconds: number) => void;
+type EndCallback = () => void;
 
 export default class PlaybackScheduler {
   public wholeNoteLength: number;
@@ -10,6 +11,10 @@ export default class PlaybackScheduler {
   private stepQueue = new StepQueue();
   private stepQueueIndex = 0;
   private scheduledTicks = new Set<number>();
+  private endTick: number | undefined;
+  private limitStep: number | undefined;
+  private limitTick: number | undefined;
+  private endTimer: number | null = null;
 
   private currentTick = 0;
   private currentTickTimestamp = 0;
@@ -27,7 +32,7 @@ export default class PlaybackScheduler {
 
   private noteSchedulingCallback: NoteSchedulingCallback;
 
-  constructor(wholeNoteLength: number, audioContext: IAudioContext, noteSchedulingCallback: NoteSchedulingCallback) {
+  constructor(wholeNoteLength: number, audioContext: IAudioContext, noteSchedulingCallback: NoteSchedulingCallback, private onEnd?: EndCallback) {
     this.noteSchedulingCallback = noteSchedulingCallback;
     this.wholeNoteLength = wholeNoteLength;
     this.audioContext = audioContext;
@@ -58,16 +63,30 @@ export default class PlaybackScheduler {
     if (!this.schedulerIntervalHandle) {
       this.schedulerIntervalHandle = window.setInterval(() => this.scheduleIterationStep(), this.scheduleInterval);
     }
+    this.scheduleIterationStep();
   }
 
   setIterationStep(step: number) {
     step = Math.max(0, Math.min(this.stepQueue.steps.length, step));
     this.stepQueueIndex = step;
-    this.currentTick = this.stepQueue.steps[step]?.tick ?? this.stepQueue.steps[step - 1]?.tick ?? 0;
+    this.currentTick = (this.stepQueue.steps[step]?.tick ?? this.stepQueue.steps[step - 1]?.tick ?? 0) - 60 / this.tickDuration;
   }
 
   pause() {
     this.playing = false;
+    if (this.schedulerIntervalHandle !== null) window.clearInterval(this.schedulerIntervalHandle);
+    if (this.endTimer !== null) window.clearTimeout(this.endTimer);
+    this.schedulerIntervalHandle = this.endTimer = null;
+    this.scheduledTicks.clear();
+  }
+
+  setScoreEnd(timestamp: number) {
+    this.endTick = this.lastTickOffset + timestamp * this.tickDenominator;
+  }
+
+  setPlaybackLimit(exclusiveStep?: number) {
+    this.limitStep = exclusiveStep;
+    this.limitTick = exclusiveStep === undefined ? undefined : this.stepQueue.steps[exclusiveStep]?.tick ?? this.endTick;
   }
 
   resume() {
@@ -76,7 +95,7 @@ export default class PlaybackScheduler {
   }
 
   reset() {
-    this.playing = false;
+    this.pause();
     this.currentTick = 0;
     this.currentTickTimestamp = 0;
     this.stepQueueIndex = 0;
@@ -112,17 +131,31 @@ export default class PlaybackScheduler {
     this.currentTickTimestamp = this.audioContextTime;
 
     let nextTick = this.stepQueue.steps[this.stepQueueIndex]?.tick;
-    while (this.nextTickAvailableAndWithinSchedulePeriod(nextTick)) {
+    const endTick = this.limitTick ?? this.endTick;
+    const endIndex = this.limitStep ?? this.stepQueue.steps.length;
+    while (this.stepQueueIndex < endIndex && this.nextTickAvailableAndWithinSchedulePeriod(nextTick)) {
       let step = this.stepQueue.steps[this.stepQueueIndex];
 
       let timeToTick = (step.tick - this.currentTick) * this.tickDuration;
       if (timeToTick < 0) timeToTick = 0;
 
       this.scheduledTicks.add(step.tick);
-      this.noteSchedulingCallback(timeToTick / 1000, step.notes);
+      this.noteSchedulingCallback(timeToTick / 1000, step.notes, this.stepQueueIndex,
+        endTick === undefined ? Infinity : Math.max(0, (endTick - step.tick) * this.tickDuration / 1000));
 
       this.stepQueueIndex++;
       nextTick = this.stepQueue.steps[this.stepQueueIndex]?.tick;
+    }
+
+    if (this.onEnd && this.stepQueueIndex >= endIndex && endTick !== undefined && this.endTimer === null) {
+      const remaining = (endTick - this.currentTick) * this.tickDuration;
+      if (remaining <= this.schedulePeriod) {
+        this.endTimer = window.setTimeout(() => {
+          if (!this.playing) return;
+          this.pause();
+          this.onEnd();
+        }, Math.max(0, remaining));
+      }
     }
 
     for (let tick of this.scheduledTicks) {

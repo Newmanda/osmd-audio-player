@@ -37,6 +37,9 @@ export default class PlaybackEngine {
   private currentIterationStep: number;
 
   private timeoutHandles: number[];
+  private cursorStep = 0;
+  private measureSteps: number[] = [];
+  private loop: { start: number; end: number } | undefined;
 
   public playbackSettings: PlaybackSettings;
   public state: PlaybackState;
@@ -94,13 +97,15 @@ export default class PlaybackEngine {
     this.scoreInstruments = this.sheet.Instruments;
     this.cursor = osmd.cursor;
     this.setBpm(this.sheet.HasBPMInfo ? this.sheet.DefaultStartTempoInBpm : this.defaultBpm);
-    this.currentIterationStep = 0;
+    this.currentIterationStep = this.cursorStep = 0;
+    this.measureSteps = [];
+    this.loop = undefined;
 
     await this.loadInstruments();
     this.initInstruments();
 
-    this.scheduler = new PlaybackScheduler(this.wholeNoteLength, this.ac, (delay, notes) =>
-      this.notePlaybackCallback(delay, notes)
+    this.scheduler = new PlaybackScheduler(this.wholeNoteLength, this.ac, (delay, notes, step, remaining) =>
+      this.notePlaybackCallback(delay, notes, step, remaining), () => this.playbackEnded()
     );
 
     this.countAndSetIterationSteps();
@@ -140,9 +145,16 @@ export default class PlaybackEngine {
   async play() {
     await this.ac.resume();
 
-    if (this.state === PlaybackState.INIT || this.state === PlaybackState.STOPPED) {
-      this.cursor.show();
+    if (this.loop && (this.currentIterationStep < this.loop.start || this.currentIterationStep >= this.loop.end)) {
+      this.positionCursor(this.loop.start);
+      this.currentIterationStep = this.loop.start;
+      this.scheduler.setIterationStep(this.loop.start);
+    } else if (this.currentIterationStep >= this.iterationSteps && this.iterationSteps > 0) {
+      this.positionCursor(0);
+      this.currentIterationStep = 0;
+      this.scheduler.reset();
     }
+    this.cursor.show();
 
     this.setState(PlaybackState.PLAYING);
     this.scheduler.start();
@@ -154,7 +166,7 @@ export default class PlaybackEngine {
     this.clearTimeouts();
     this.scheduler.reset();
     this.cursor.reset();
-    this.currentIterationStep = 0;
+    this.currentIterationStep = this.cursorStep = 0;
     this.cursor.hide();
   }
 
@@ -162,24 +174,75 @@ export default class PlaybackEngine {
     this.setState(PlaybackState.PAUSED);
     this.ac.suspend();
     this.stopPlayers();
-    this.scheduler.setIterationStep(this.currentIterationStep);
     this.scheduler.pause();
+    this.scheduler.setIterationStep(this.currentIterationStep);
     this.clearTimeouts();
   }
 
-  jumpToStep(step) {
+  /** Seek to a cursor step without starting playback. */
+  jumpToStep(step: number) {
+    if (!this.ready || !this.iterationSteps) return;
     this.pause();
-    if (this.currentIterationStep > step) {
+    const target = Math.max(0, Math.min(this.iterationSteps - 1, Math.trunc(step)));
+    this.positionCursor(target);
+    this.currentIterationStep = target;
+    this.scheduler.setIterationStep(target);
+    this.cursor.show();
+  }
+
+  /** Zero-based source measure index; first occurrence in playback order. */
+  public seekMeasure(measureIndex: number): boolean {
+    const step = this.measureSteps.indexOf(measureIndex);
+    if (step < 0) return false;
+    if (this.loop && (step < this.loop.start || step >= this.loop.end)) this.clearLoop();
+    this.jumpToStep(step);
+    return true;
+  }
+
+  /** Inclusive source-measure endpoints, using the first reachable occurrence. */
+  public setLoop(startMeasure: number, endMeasure: number): boolean {
+    if (this.state === PlaybackState.PLAYING || startMeasure > endMeasure) return false;
+    const start = this.measureSteps.indexOf(startMeasure);
+    const last = this.measureSteps.indexOf(endMeasure, start);
+    if (start < 0 || last < start) return false;
+    let end = last + 1;
+    while (end < this.measureSteps.length && this.measureSteps[end] === endMeasure) ++end;
+    this.loop = { start, end };
+    this.scheduler.setPlaybackLimit(end);
+    this.jumpToStep(start);
+    return true;
+  }
+
+  public clearLoop() {
+    this.loop = undefined;
+    this.scheduler?.setPlaybackLimit();
+  }
+
+  public get loopEnabled(): boolean { return !!this.loop; }
+
+  private positionCursor(step: number) {
+    if (this.cursorStep > step) {
       this.cursor.reset();
-      this.currentIterationStep = 0;
+      this.cursorStep = 0;
     }
-    while (this.currentIterationStep < step) {
+    while (this.cursorStep < step) {
       this.cursor.next();
-      ++this.currentIterationStep;
+      ++this.cursorStep;
     }
-    let schedulerStep = this.currentIterationStep;
-    if (this.currentIterationStep > 0 && this.currentIterationStep < this.iterationSteps) ++schedulerStep;
-    this.scheduler.setIterationStep(schedulerStep);
+  }
+
+  private playbackEnded() {
+    if (this.state !== PlaybackState.PLAYING) return;
+    if (!this.loop) {
+      void this.stop();
+      return;
+    }
+    this.clearTimeouts();
+    this.stopPlayers();
+    this.positionCursor(this.loop.start);
+    this.currentIterationStep = this.loop.start;
+    this.scheduler.setIterationStep(this.loop.start);
+    this.scheduler.start();
   }
 
   setBpm(bpm: number) {
@@ -194,17 +257,22 @@ export default class PlaybackEngine {
   private countAndSetIterationSteps() {
     this.cursor.reset();
     let steps = 0;
+    let scoreEnd = 0;
     while (!this.cursor.Iterator.EndReached) {
       const iterator = this.cursor.Iterator;
-      this.scheduler.loadNotes(iterator.CurrentVoiceEntries || [], iterator.CurrentEnrolledTimestamp.RealValue);
+      const timestamp = iterator.CurrentEnrolledTimestamp.RealValue;
+      this.measureSteps.push(iterator.CurrentMeasureIndex);
+      this.scheduler.loadNotes(iterator.CurrentVoiceEntries || [], timestamp);
+      scoreEnd = timestamp - iterator.CurrentRelativeInMeasureTimestamp.RealValue + iterator.CurrentMeasure.Duration.RealValue;
       this.cursor.next();
       ++steps;
     }
     this.iterationSteps = steps;
+    if (steps) this.scheduler.setScoreEnd(scoreEnd);
     this.cursor.reset();
   }
 
-  private notePlaybackCallback(audioDelay, notes: Note[]) {
+  private notePlaybackCallback(audioDelay: number, notes: Note[], step: number, remainingSeconds: number) {
     if (this.state !== PlaybackState.PLAYING) return;
     let scheduledNotes: Map<number, NotePlaybackInstruction[]> = new Map();
 
@@ -212,7 +280,7 @@ export default class PlaybackEngine {
       if (note.isRest()) {
         continue;
       }
-      const noteDuration = getNoteDuration(note, this.wholeNoteLength);
+      const noteDuration = Math.min(getNoteDuration(note, this.wholeNoteLength), remainingSeconds * 1000);
       if (noteDuration === 0) continue;
       const noteVolume = getNoteVolume(note);
       const noteArticulation = getNoteArticulationStyle(note);
@@ -237,7 +305,7 @@ export default class PlaybackEngine {
     }
 
     this.timeoutHandles.push(
-      window.setTimeout(() => this.iterationCallback(), Math.max(0, audioDelay * 1000 - 35)), // Subtracting 35 milliseconds to compensate for update delay
+      window.setTimeout(() => this.iterationCallback(step), Math.max(0, audioDelay * 1000)), // Subtracting 35 milliseconds to compensate for update delay
       window.setTimeout(() => this.events.emit(PlaybackEvent.ITERATION, notes), audioDelay * 1000)
     );
   }
@@ -263,9 +331,9 @@ export default class PlaybackEngine {
     this.timeoutHandles = [];
   }
 
-  private iterationCallback() {
+  private iterationCallback(step: number) {
     if (this.state !== PlaybackState.PLAYING) return;
-    if (this.currentIterationStep > 0) this.cursor.next();
-    ++this.currentIterationStep;
+    this.positionCursor(step);
+    this.currentIterationStep = step + 1;
   }
 }
