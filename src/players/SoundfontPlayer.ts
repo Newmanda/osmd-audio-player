@@ -55,7 +55,7 @@ export class SoundfontPlayer implements InstrumentPlayer {
 
   private applyDynamics(notes: NotePlaybackInstruction[]): void {
     for (const note of notes) {
-      if (note.articulation === ArticulationStyle.Staccato) {
+      if (note.articulation === ArticulationStyle.Staccato && !note.pedalHeld) {
         // Staccato shortens the note; do not override the written dynamic or mixer gain.
         note.gain = Math.max(0, note.gain);
         note.duration = Math.min(note.duration * 0.4, 0.4);

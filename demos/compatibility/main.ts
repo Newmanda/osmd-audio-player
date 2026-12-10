@@ -3,6 +3,7 @@ import PlaybackEngine, { PlaybackEvent, PlaybackState } from "../../src/Playback
 import sampleUrl from "./sample.musicxml?url";
 import dynamicsUrl from "./dynamics.musicxml?url";
 import tempoUrl from "./tempo.musicxml?url";
+import expressionUrl from "./expression.musicxml?url";
 import { ScoreTempo } from "../../src/internals/ScoreTempo";
 import "./style.css";
 
@@ -27,6 +28,11 @@ const follow = byId<HTMLInputElement>("follow");
 follow.addEventListener("change", () => { osmd.FollowCursor = follow.checked; });
 let player: PlaybackEngine | undefined, loaded = false, busy = false, audioReady = false;
 let originalBpm = 100;
+const fermatas=byId<HTMLInputElement>('score-fermatas'), fermataLength=byId<HTMLSelectElement>('fermata-length'), pedal=byId<HTMLInputElement>('score-pedal'), expressionSample=byId<HTMLButtonElement>('expression-sample');
+function applyHolds(){player?.setFermatas(fermatas.checked,Number(fermataLength.value));}
+fermatas.addEventListener('change',applyHolds);
+fermataLength.addEventListener('change',applyHolds);
+pedal.addEventListener('change',()=>{if(player)player.useSustainPedal=pedal.checked;});
 const scoreTempo = byId<HTMLInputElement>('score-tempo'), tempoSample = byId<HTMLButtonElement>('tempo-sample');
 function showTempoPercent() { byId('tempo-percent').textContent = '('+Math.round(Number(tempo.value)/originalBpm*100)+'%)'; }
 scoreTempo.addEventListener('change',()=>player?.setUseScoreTempo(scoreTempo.checked));
@@ -56,13 +62,14 @@ function report(message: string) {
 }
 function controls() {
   const state = player?.state;
-  file.disabled = sample.disabled = dynamicsSample.disabled = tempoSample.disabled = busy;
+  file.disabled = sample.disabled = dynamicsSample.disabled = tempoSample.disabled = expressionSample.disabled = busy;
   prepare.disabled = busy || !loaded || audioReady;
   play.disabled = busy || !audioReady || state === PlaybackState.PLAYING;
   pause.disabled = busy || !audioReady || state !== PlaybackState.PLAYING;
   stop.disabled = busy || !audioReady;
   tempo.disabled = busy || !audioReady || state === PlaybackState.PLAYING;
   scoreTempo.disabled = busy || !audioReady || state === PlaybackState.PLAYING;
+  fermatas.disabled = fermataLength.disabled = pedal.disabled = busy || !audioReady || state === PlaybackState.PLAYING;
   transpose.disabled = busy || !loaded || state === PlaybackState.PLAYING;
   measureNumbers.disabled = busy || state === PlaybackState.PLAYING;
   seek.disabled = busy || !audioReady;
@@ -119,13 +126,14 @@ async function prepareAudio() {
   await player.loadScore(osmd);
   player.setBpm(Number(tempo.value));
   player.useScoreDynamics = dynamics.checked;
-  player.setUseScoreTempo(scoreTempo.checked); showTempoPercent();
-  audioReady = true; buildMixer(); fillMeasures(); report("Ready to play. Dynamic expressions detected: " + player.dynamicEventCount + ". " + player.dynamicSummary.join("; ") + ". Tempo expressions: " + player.tempoEventCount + " (" + player.tempoSummary + ").");
+  player.setUseScoreTempo(scoreTempo.checked); applyHolds(); player.useSustainPedal=pedal.checked; showTempoPercent();
+  audioReady = true; buildMixer(); fillMeasures(); report("Ready to play. Dynamic expressions detected: " + player.dynamicEventCount + ". " + player.dynamicSummary.join("; ") + ". Tempo expressions: " + player.tempoEventCount + " (" + player.tempoSummary + "). Fermatas: " + player.fermataCount + "; pedal spans: " + player.pedalCount + ".");
 }
 file.addEventListener("change", () => { const f = file.files?.[0]; if (f) void task(async () => load(f, f.name)); file.value = ""; });
 sample.addEventListener("click", () => void task(async () => { const response = await fetch(sampleUrl); if (!response.ok) throw new Error("Sample unavailable"); await load(await response.blob(), "voice and piano sample"); }));
 dynamicsSample.addEventListener("click", () => void task(async () => { const response = await fetch(dynamicsUrl); if (!response.ok) throw new Error("Dynamics sample unavailable"); await load(await response.blob(), "dynamics test"); }));
 tempoSample.addEventListener("click", () => void task(async () => { const response = await fetch(tempoUrl); if (!response.ok) throw new Error("Tempo sample unavailable"); await load(await response.blob(), "tempo test"); }));
+expressionSample.addEventListener("click",()=>void task(async()=>{const response=await fetch(expressionUrl);if(!response.ok)throw new Error("Expression sample unavailable");await load(await response.blob(),"fermata and pedal test");}));
 prepare.addEventListener("click", () => void task(prepareAudio));
 play.addEventListener("click", () => void task(async () => { await player!.play(); }));
 pause.addEventListener("click", () => void task(async () => { player!.pause(); }));

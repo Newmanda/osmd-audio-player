@@ -121,7 +121,7 @@ export class ScoreTempo {
 /** Expand source tempo into actual played order, including repeats. */
 export class UnfoldedTempo {
   private points: {score:number;source:number;elapsed:number}[]=[];
-  constructor(private tempo: ScoreTempo, enrolled: number[], source: number[], end: number) {
+  constructor(private tempo: {duration(a:number,b:number):number}, enrolled: number[], source: number[], end: number) {
     let elapsed=0, prev=0, prevSource=(source[0] ?? 0)-(enrolled[0] ?? 0);
     enrolled.forEach((score,i)=>{
       elapsed += tempo.duration(prevSource,prevSource+Math.max(0,score-prev));

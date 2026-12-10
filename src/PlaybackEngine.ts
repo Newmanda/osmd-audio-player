@@ -1,6 +1,8 @@
 import PlaybackScheduler from "./PlaybackScheduler";
 import { ScoreDynamics } from "./internals/ScoreDynamics";
 import { ScoreTempo, UnfoldedTempo } from "./internals/ScoreTempo";
+import { ScoreFermatas, ScorePedals } from "./internals/ScoreExpression";
+import { ArticulationStyle } from "./players/NotePlaybackOptions";
 import { Cursor, OpenSheetMusicDisplay, MusicSheet, Note, Instrument, Voice } from "opensheetmusicdisplay";
 import { SoundfontPlayer } from "./players/SoundfontPlayer";
 import { InstrumentPlayer, PlaybackInstrument } from "./players/InstrumentPlayer";
@@ -45,6 +47,27 @@ export default class PlaybackEngine {
   private enrolledTimes: number[] = [];
   private scoreTempo: ScoreTempo;
   private unfoldedTempo: UnfoldedTempo;
+  private scoreFermatas: ScoreFermatas;
+  private scorePedals: ScorePedals;
+  private scoreEnd = 0;
+  private useFermatas = true;
+  private fermataFactor = 1.5;
+  public useSustainPedal = true;
+  public get fermataCount():number { return this.scoreFermatas?.eventCount ?? 0; }
+  public get pedalCount():number { return this.scorePedals?.eventCount ?? 0; }
+  public setFermatas(enabled:boolean,factor=1.5) {
+    if(this.state===PlaybackState.PLAYING)return;
+    this.useFermatas=enabled;
+    this.fermataFactor=Number.isFinite(factor)?Math.max(1,Math.min(3,factor)):1.5;
+    this.rebuildTimeMap();
+  }
+  private rebuildTimeMap() {
+    if(!this.scheduler || !this.scoreTempo || !this.scoreFermatas)return;
+    const base=this.useScoreTempo?this.scoreTempo:{duration:(a:number,b:number)=>Math.max(0,b-a)};
+    const duration=this.useFermatas?{duration:(a:number,b:number)=>this.scoreFermatas.duration(base,a,b,this.fermataFactor)}:base;
+    this.unfoldedTempo=new UnfoldedTempo(duration,this.enrolledTimes,this.sourceTimes,this.scoreEnd);
+    this.scheduler.setTimeMap(t=>this.unfoldedTempo.at(t));
+  }
   private useScoreTempo = true;
   public get initialBpm():number { return this.scoreTempo?.initialBpm ?? this.defaultBpm; }
   public get tempoEventCount():number { return this.scoreTempo?.eventCount ?? 0; }
@@ -55,7 +78,7 @@ export default class PlaybackEngine {
   public setUseScoreTempo(enabled:boolean) {
     if(this.state===PlaybackState.PLAYING) return;
     this.useScoreTempo=enabled;
-    if(this.scheduler && this.unfoldedTempo) this.scheduler.setTimeMap(enabled ? t=>this.unfoldedTempo.at(t) : undefined);
+    this.rebuildTimeMap();
   }
   private scoreDynamics: ScoreDynamics;
   public useScoreDynamics = true;
@@ -135,6 +158,8 @@ export default class PlaybackEngine {
     this.sourceTimes = [];
     this.enrolledTimes = [];
     this.scoreDynamics = new ScoreDynamics(this.sheet);
+    this.scoreFermatas = new ScoreFermatas(this.sheet);
+    this.scorePedals = new ScorePedals(this.sheet);
     this.loop = undefined;
 
     await this.loadInstruments();
@@ -307,8 +332,9 @@ export default class PlaybackEngine {
     }
     this.iterationSteps = steps;
     if (steps) this.scheduler.setScoreEnd(scoreEnd);
-    this.unfoldedTempo = new UnfoldedTempo(this.scoreTempo,this.enrolledTimes,this.sourceTimes,scoreEnd);
-    this.setUseScoreTempo(this.useScoreTempo);
+    this.scoreEnd=scoreEnd;
+    this.scorePedals.unfold(this.enrolledTimes,this.sourceTimes,scoreEnd);
+    this.rebuildTimeMap();
     this.cursor.reset();
   }
 
@@ -322,14 +348,19 @@ export default class PlaybackEngine {
       }
       const length = getNoteDuration(note,1);
       const at = this.enrolledTimes[step];
-      const effectiveLength = this.useScoreTempo ? this.unfoldedTempo.at(at+length)-this.unfoldedTempo.at(at) : length;
+      if (!(length > 0)) continue;
+      const noteArticulation = getNoteArticulationStyle(note);
+      const keyRelease = at + (noteArticulation === ArticulationStyle.Staccato ? length*.4 : length);
+      const part = note.ParentVoiceEntry.ParentVoice.Parent;
+      // Pedal markings belong to the original score part, irrespective of the chosen playback sound.
+      const release = this.useSustainPedal ? this.scorePedals.release(part,at,keyRelease) : keyRelease;
+      const pedalHeld = release > keyRelease+1e-8;
+      const effectiveLength = this.unfoldedTempo.at(pedalHeld?release:at+length)-this.unfoldedTempo.at(at);
       const noteDuration = Math.min(effectiveLength * this.wholeNoteLength, remainingSeconds * 1000);
       if (!(noteDuration > 0)) continue;
       const scoreGain = this.useScoreDynamics ? this.scoreDynamics.gain(note.ParentStaff?.idInMusicSheet, this.sourceTimes[step]) : 1;
       const noteVolume = getNoteVolume(note) * scoreGain * this.playbackSettings.masterVolume;
       if (!(noteVolume > 0)) continue;
-      const noteArticulation = getNoteArticulationStyle(note);
-
       const midiPlaybackInstrument = (note as any).ParentVoiceEntry.ParentVoice.midiInstrumentId;
       const fixedKey = note.ParentVoiceEntry.ParentVoice.Parent.SubInstruments[0]?.fixedKey || 0;
 
@@ -342,6 +373,7 @@ export default class PlaybackEngine {
         duration: noteDuration / 1000,
         gain: noteVolume,
         articulation: noteArticulation,
+        pedalHeld,
       });
     }
 

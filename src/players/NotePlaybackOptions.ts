@@ -12,4 +12,5 @@ export interface NotePlaybackInstruction extends NotePlaybackStyle {
   note: number;
   gain: number;
   duration: number;
+  pedalHeld?: boolean;
 }
